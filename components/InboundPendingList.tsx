@@ -78,7 +78,7 @@ export default function InboundPendingList({ activeId, reloadKey, onSelect }: Pr
       const nums = [row.orderNumber ? `注文番号 ${row.orderNumber}` : "", row.documentNumber ? `伝票番号 ${row.documentNumber}` : ""]
         .filter(Boolean)
         .join("・");
-      if (!confirm(`「${pendingSourceLabel(row)}」（${nums || "番号なし"}）は、ほかの伝票とは別の伝票ですか？\n（分納なら OK。同じ紙を2回スキャンしたものなら「キャンセル」）`)) return;
+      if (!confirm(`「${pendingSourceLabel(row)}」（${nums || "番号なし"}）は、ほかの伝票と重ならない別の伝票ですか？\n（上の注意を確かめて問題なければ OK。同じ紙を2回スキャンしたものなら「キャンセル」して「仕入れではない（消す）」）`)) return;
       setBusyId(row.id);
       try {
         const res = await fetch(`/api/inbound-pending/${row.id}`, {
@@ -191,7 +191,7 @@ export default function InboundPendingList({ activeId, reloadKey, onSelect }: Pr
                       onClick={() => notDuplicate(r)}
                       className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-xs text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                     >
-                      分納です／別の伝票です
+                      確かめた（別の伝票です）
                     </button>
                   ) : (
                     <button
