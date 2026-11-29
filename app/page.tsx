@@ -36,6 +36,8 @@ type ProductRow = {
 };
 
 const BAG_RUN_KEY = "inbound-bag-run-v1";
+// 2026-11-29 社長：福袋は社内ボードの書類チェックから写真を送る形に一本化。入庫画面の福袋の欄は出さない（戻すときは true）
+const SHOW_BAG_PANEL = false;
 
 type HeaderInfo = {
   purchaseDate: string;
@@ -249,6 +251,12 @@ export default function InboundPage() {
 
   useEffect(() => {
     try {
+      if (!SHOW_BAG_PANEL) {
+        // 欄を外したので、途中の福袋の作業は読み戻さない（入力欄が読み取り専用のまま残らないように）
+        localStorage.removeItem(BAG_RUN_KEY);
+        localStorage.removeItem(`${BAG_RUN_KEY}-header`);
+        return;
+      }
       const raw = localStorage.getItem(BAG_RUN_KEY);
       if (!raw) return;
       const run = JSON.parse(raw) as BagRun;
@@ -893,7 +901,7 @@ export default function InboundPage() {
 
               <InboundPendingList activeId={pending?.id ?? null} reloadKey={pendingReloadKey} onSelect={loadPending} />
 
-              {inboundMode === "product" && (
+              {SHOW_BAG_PANEL && inboundMode === "product" && (
                 <BagInboundPanel
                   run={bagRun}
                   disabled={!!pending}
