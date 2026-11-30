@@ -30,9 +30,19 @@ function BarcodeIcon({ className }: { className?: string }) {
   );
 }
 
+async function logout() {
+  const res = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+  if (!res?.ok) {
+    alert("ログアウトできませんでした。通信を確かめて、もう一度押してください。");
+    return;
+  }
+  window.location.href = "/login";
+}
+
 export default function Header() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const isLoginPage = pathname === "/login";
 
   return (
     <header className="sticky top-0 z-30 w-full shrink-0 border-b bg-white/80 backdrop-blur-md shadow-sm print:hidden">
@@ -46,8 +56,8 @@ export default function Header() {
           </h1>
         </Link>
 
-        {/* PC: 横並びボタンメニュー */}
-        <nav className="hidden md:flex items-center gap-2">
+        {/* PC: 横並びボタンメニュー（ログイン画面では出さない） */}
+        {!isLoginPage && <nav className="hidden md:flex items-center gap-2">
           {navItems.map((item) => {
             const isActive =
               item.href === "/"
@@ -67,15 +77,15 @@ export default function Header() {
           })}
           <button
             type="button"
-            onClick={() => alert("ログアウト")}
+            onClick={() => void logout()}
             className={`${buttonBase} ${buttonInactive} text-slate-500 hover:text-destructive hover:border-destructive/30`}
           >
             ログアウト
           </button>
-        </nav>
+        </nav>}
 
         {/* スマホ: ハンバーガーボタン */}
-        <div className="flex md:hidden items-center gap-2">
+        {!isLoginPage && <div className="flex md:hidden items-center gap-2">
           <button
             type="button"
             onClick={() => setMobileOpen((o) => !o)}
@@ -85,11 +95,11 @@ export default function Header() {
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* スマホ: ドロップダウンメニュー */}
-      {mobileOpen && (
+      {mobileOpen && !isLoginPage && (
         <div className="md:hidden absolute top-full left-0 right-0 z-40 border-b border-slate-200 bg-white shadow-lg">
           <nav className="flex flex-col p-4 gap-2 max-h-[70vh] overflow-y-auto">
             {navItems.map((item) => {
@@ -109,7 +119,7 @@ export default function Header() {
             })}
             <button
               type="button"
-              onClick={() => { setMobileOpen(false); alert("ログアウト"); }}
+              onClick={() => { setMobileOpen(false); void logout(); }}
               className={`${buttonBase} justify-start px-4 ${buttonInactive} text-slate-500 hover:text-destructive hover:border-destructive/30`}
             >
               ログアウト
