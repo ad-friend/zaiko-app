@@ -22,6 +22,7 @@ import {
 import { deleteCronState, getCronState, setCronState } from "@/lib/cron-continuation-state";
 import { parseActiveListingsTsv } from "@/lib/amazon-listing-tsv";
 import iconv from "iconv-lite";
+import { internalAuthHeaders } from "@/lib/app-auth";
 
 // 注文の再取得は子APIの完了を待つため、Vercel Hobby の上限 300 秒にする。
 export const maxDuration = 300;
@@ -394,7 +395,7 @@ async function runOrdersPoll(req: NextRequest): Promise<{ fetched: number; summa
   const origin = originFromRequest(req);
   const minutes = 10;
   const url = `${origin}/api/amazon/fetch-orders?minutes=${minutes}`;
-  const res = await fetch(url, { method: "GET" });
+  const res = await fetch(url, { method: "GET", headers: internalAuthHeaders() });
   const { json, raw } = await fetchJsonAnySafe(res);
   if (!res.ok) {
     const msg = (json && typeof json.error === "string" ? json.error : null) ?? raw.slice(0, 300) ?? "注文取得に失敗しました";
@@ -416,7 +417,7 @@ async function runOrdersRecentPoll(req: NextRequest): Promise<{ fetched: number;
   // CreatedAfterなので、この窓より古い注文の保留解除は対象外。
   const startDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const url = `${origin}/api/amazon/fetch-orders?startDate=${startDate}`;
-  const res = await fetch(url, { method: "GET" });
+  const res = await fetch(url, { method: "GET", headers: internalAuthHeaders() });
   const { json, raw } = await fetchJsonAnySafe(res);
   if (!res.ok) {
     const msg = (json && typeof json.error === "string" ? json.error : null) ?? raw.slice(0, 300) ?? "注文取得に失敗しました";
@@ -439,7 +440,7 @@ async function runAutoReconcile(req: NextRequest, maxRounds = 120): Promise<{ re
   for (let round = 0; round < maxRounds; round += 1) {
     const res = await fetch(`${origin}/api/amazon/reconcile-sales`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...internalAuthHeaders() },
       body: "{}",
     });
     const { json, raw } = await fetchJsonAnySafe(res);

@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { internalAuthHeaders } from "@/lib/app-auth";
 
 function is13DigitJan(s: string): boolean {
   return /^\d{13}$/.test(String(s).trim());
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
 
     const inferRes = await fetch(`${origin}/api/infer-jan`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...internalAuthHeaders() },
       body: JSON.stringify({ jan }),
     });
 

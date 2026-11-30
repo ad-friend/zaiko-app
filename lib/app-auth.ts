@@ -78,3 +78,9 @@ export async function isMachineBearer(authorization: string | null): Promise<boo
   for (const s of secrets) if (await safeEqual(given, s)) ok = true;
   return ok;
 }
+
+/** 在庫アプリが自分の API を呼ぶとき（cron の中など）に付ける合い言葉。proxy を通すため */
+export function internalAuthHeaders(): Record<string, string> {
+  const s = process.env.CRON_SECRET;
+  return s ? { Authorization: `Bearer ${s}` } : {};
+}
