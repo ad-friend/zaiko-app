@@ -352,7 +352,7 @@ const handleJanCodeCheck = async (jan: string) => {
           {toast.message}
         </div>
       )}
-      <main className="flex-1 py-8 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <main className="flex-1 py-8 w-full max-w-[min(100%,1900px)] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="bg-slate-50/80 px-6 py-4 border-b border-slate-100 shrink-0">
             <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
