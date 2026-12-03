@@ -15,6 +15,7 @@ export function planWindow(state: MirrorState, now: string | Date) {
   if (!state.w) return { type: "initial" as const, ...planInitial(now) };
   const start = time(state.w) - 15 * minute;
   const window = state.window ?? { start: iso(start), end: iso(Math.min(current - 3 * minute, start + day)) };
+  if (time(window.end) <= time(window.start) || time(window.end) <= time(state.w)) throw new Error("時計の異常");
   const age = state.tokenIssuedAt ? current - time(state.tokenIssuedAt) : Infinity;
   const token = state.token && age >= 0 && age < day ? state.token : null;
   return { type: "window" as const, window, token };

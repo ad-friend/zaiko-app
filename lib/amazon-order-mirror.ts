@@ -7,11 +7,18 @@ import { createSpClient, searchOrdersPage, toMirrorRows } from "./amazon-orders-
 import { loadMirrorConditions, resolveMirrorCondition } from "./amazon-order-mirror-condition.ts";
 import { randomUUID } from "node:crypto";
 
+async function createMirrorWriter() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("写しのサーバー設定が不足しています");
+  const { createClient } = await import("@supabase/supabase-js");
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15000) }) } });
+}
+const validToken = (issued: string | undefined, now: number) => { const age = now - Date.parse(issued ?? ""); return Number.isFinite(age) && age >= 0 && age < 86400000; };
 type Dependencies = { db: any; sp: any; now: () => number; owner: () => string; search: typeof searchOrdersPage; conditions: typeof loadMirrorConditions };
 export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
   const now = overrides.now ?? Date.now;
   const started = now();
-  const db = overrides.db ?? (await import("./supabase-server")).createSalesAnalysisWriter();
+  const db = overrides.db ?? await createMirrorWriter();
   const owner = (overrides.owner ?? randomUUID)();
   const rpc = async (name: string, args: object) => { const { data, error } = await db.rpc(name, args); if (error) throw new Error(`${name} に失敗しました`); return data; };
   const locked = await rpc("amazon_order_mirror_try_lock", { p_owner: owner, p_ttl_seconds: 600 });
@@ -29,25 +36,26 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
     if (!w.w) {
       mode = "initial"; const plan = planInitial(initial.startedAt ?? new Date(started));
       initial = { ...initial, startedAt: plan.startedAt }; window = { start: plan.start, end: plan.end }; token = initial.token ?? null;
-      if (token && (!initial.tokenIssuedAt || started - Date.parse(initial.tokenIssuedAt) >= 86400000)) token = null;
-      if (!await set("initial", { ...initial, token })) return result("鍵を失ったため中止");
+      if (token && !validToken(initial.tokenIssuedAt, started)) token = null;
+      if (!await set("initial", { ...initial, token })) throw new Error("鍵を失ったため中止");
     } else {
       const day = daily.window ? { ...daily.window, date: daily.date } : planDaily(daily, new Date(started));
       if (day) { mode = "daily"; window = { start: day.start, end: day.end }; date = day.date; token = daily.token ?? null;
-        if (token && (!daily.tokenIssuedAt || started - Date.parse(daily.tokenIssuedAt) >= 86400000)) token = null;
-        daily = { ...daily, window, date, token }; if (!await set("daily", daily)) return result("鍵を失ったため中止");
+        if (token && !validToken(daily.tokenIssuedAt, started)) { token = null; daily.missed = 0; }
+        metrics.missed = daily.window ? (daily.missed ?? 0) : 0;
+        daily = { ...daily, window, date, token, missed: metrics.missed }; if (!await set("daily", daily)) throw new Error("鍵を失ったため中止");
       } else { mode = "window"; const plan = planWindow(w, new Date(started)); if (plan.type !== "window") throw new Error("写しの処理に失敗しました");
-        window = plan.window; token = plan.token; w = { ...w, window, token }; if (!await set("w", w)) return result("鍵を失ったため中止"); }
+        window = plan.window; token = plan.token; w = { ...w, window, token }; if (!await set("w", w)) throw new Error("鍵を失ったため中止"); }
     }
     metrics.mode = mode;
     const sp = overrides.sp ?? createSpClient(); const search = overrides.search ?? searchOrdersPage; const conditions = overrides.conditions ?? loadMirrorConditions;
     for (let page = 0; page < 5; page++) {
       if (page > 0 && now() - started >= 240000) return result("時間上限・続きあり");
-      const query: Record<string, unknown> = mode === "initial" ? { createdAfter: window.start, fulfillmentStatuses: planInitial(initial.startedAt).statuses.join(",") } : { lastUpdatedAfter: window.start, lastUpdatedBefore: window.end };
+      const query: Record<string, unknown> = mode === "initial" ? { createdAfter: window.start, createdBefore: window.end, fulfillmentStatuses: planInitial(initial.startedAt).statuses.join(",") } : { lastUpdatedAfter: window.start, lastUpdatedBefore: window.end };
       if (token) query.paginationToken = token;
       let response;
       try { response = await search(sp, query); } catch (e: any) {
-        if (token && [400, 410].includes(e?.statusCode)) { const key = mode === "window" ? "w" : mode; const state = mode === "window" ? w : mode === "daily" ? daily : initial; await set(key, { ...state, token: null, tokenIssuedAt: null }); }
+        if (token && [400, 410].includes(e?.statusCode)) { const key = mode === "window" ? "w" : mode; const state = mode === "window" ? w : mode === "daily" ? daily : initial; await set(key, { ...state, token: null, tokenIssuedAt: null, ...(mode === "daily" ? { missed: 0 } : {}) }); }
         throw e;
       }
       if (response.throttled) throw new Error("注文の取得が制限されました (HTTP 429)");
@@ -57,21 +65,22 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
       for (const row of rows) {
         for (const item of row.items) { const resolved = resolveMirrorCondition(row.order.fulfillment_channel, item.condition_value, lookup.listings.get(item.sku) ?? null, lookup.inventory.get(item.sku) ?? []);
           item.condition_type = resolved.condition; item.condition_source = resolved.source; item.condition_estimated = resolved.estimated; item.condition_decided_at = new Date(now()).toISOString(); metrics.items++; metrics.conditions[resolved.source]++; }
-        const saved = await rpc("amazon_order_mirror_save", { p_order: row.order, p_items: row.items });
+        const saved = await rpc("amazon_order_mirror_save", { p_owner: owner, p_order: row.order, p_items: row.items });
+        if (saved === "鍵を失った") throw new Error("鍵を失ったため中止");
         if (!(saved in metrics.saved)) throw new Error("写しの処理に失敗しました"); metrics.saved[saved]++;
         if (mode === "daily" && (saved === "新しく写した" || saved === "更新した")) metrics.missed++;
       }
       token = response.nextToken;
       if (!token) {
-        if (mode === "initial") { w = { w: planInitial(initial.startedAt).completedW }; if (!await set("w", w)) return result("鍵を失ったため中止"); metrics.w = w.w; }
-        else if (mode === "daily") { if (!await set("daily", { completedDate: date, window: null, token: null })) return result("鍵を失ったため中止"); }
-        else { w = advanceAfterRun(w, { type: "complete" }); if (!await set("w", w)) return result("鍵を失ったため中止"); metrics.w = w.w; }
+        if (mode === "initial") { w = { w: planInitial(initial.startedAt).completedW }; if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
+        else if (mode === "daily") { if (!await set("daily", { completedDate: date, window: null, token: null, missed: metrics.missed })) throw new Error("鍵を失ったため中止"); }
+        else { w = advanceAfterRun(w, { type: "complete" }); if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
         return result("完了");
       }
       const tokenIssuedAt = new Date(now()).toISOString();
-      if (mode === "initial") { initial = { ...initial, token, tokenIssuedAt }; if (!await set("initial", initial)) return result("鍵を失ったため中止"); }
-      else if (mode === "daily") { daily = { ...daily, token, tokenIssuedAt }; if (!await set("daily", daily)) return result("鍵を失ったため中止"); }
-      else { w = advanceAfterRun(w, { type: "continue", window, token, tokenIssuedAt }); if (!await set("w", w)) return result("鍵を失ったため中止"); }
+      if (mode === "initial") { initial = { ...initial, token, tokenIssuedAt }; if (!await set("initial", initial)) throw new Error("鍵を失ったため中止"); }
+      else if (mode === "daily") { daily = { ...daily, token, tokenIssuedAt, missed: metrics.missed }; if (!await set("daily", daily)) throw new Error("鍵を失ったため中止"); }
+      else { w = advanceAfterRun(w, { type: "continue", window, token, tokenIssuedAt }); if (!await set("w", w)) throw new Error("鍵を失ったため中止"); }
     }
     return result("5ページ・続きあり");
   } finally { await rpc("amazon_order_mirror_release", { p_owner: owner }); }

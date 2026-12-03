@@ -489,7 +489,7 @@ export async function GET(req: NextRequest) {
       const r = await runOrdersMirror();
       fetched = r.fetched;
       summary = r.summary;
-      metrics = { ...metrics, ...r.metrics };
+      metrics = { ...metrics, ...r.metrics, summary: r.summary };
     } else if (jobKey === "orders_recent_poll") {
       const r = await runOrdersRecentPoll(req);
       fetched = r.fetched;

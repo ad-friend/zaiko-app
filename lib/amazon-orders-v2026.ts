@@ -17,6 +17,7 @@ export async function searchOrdersPage(sp: SpClient, query: Record<string, unkno
   return { orders: body.orders, nextToken: body.pagination?.nextToken || null, throttled: false };
 }
 export function toMirrorRows(o: any) {
+  if (!Array.isArray(o.orderItems) || o.orderItems.length === 0) throw new Error("注文の明細の取得に失敗しました");
   return { order: { order_id: o.orderId, order_status: o.fulfillment?.fulfillmentStatus, fulfillment_channel: o.fulfillment?.fulfilledBy, ordered_at: o.createdTime, amazon_updated_at: o.lastUpdatedTime, sales_channel: o.salesChannel?.channelName ?? null },
     items: (o.orderItems ?? []).map((i: any) => ({ order_id: o.orderId, order_item_id: i.orderItemId, sku: i.product?.sellerSku ?? null, asin: i.product?.asin ?? null, condition_value: i.product?.condition?.conditionType ?? null, condition_type: "不明", condition_source: "不明", condition_estimated: false, quantity: i.quantityOrdered, quantity_unshipped: i.fulfillment?.quantityUnfulfilled ?? null })) };
 }

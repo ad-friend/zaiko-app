@@ -85,10 +85,43 @@ function harness(state: Record<string, any>, options: { lock?: boolean; failSet?
   return { db, writes, released: () => released, deps: { db, sp: {}, now: () => Date.parse("2026-12-03T00:00:00Z"), owner: () => "owner", conditions: async () => ({ listings: new Map(), inventory: new Map() }) } };
 }
 test("鍵が取れなければ何もしない", async () => { const h = harness({}, { lock: false }); const r = await runOrdersMirror(h.deps); assert.match(r.summary, /ほかの回/); assert.equal(h.writes.length, 0); assert.equal(h.released(), 0); });
-test("初回は開始日時を固定してから読み W を保存", async () => { const state: any = {}; const h = harness(state); const r = await runOrdersMirror({ ...h.deps, search: async (_sp: any, q: any) => { assert.equal(state.initial.startedAt, "2026-12-03T00:00:00.000Z"); assert.ok(q.createdAfter); return { orders: [sample], nextToken: null, throttled: false }; } }); assert.equal(state.w.w, "2026-12-02T23:45:00.000Z"); assert.equal(r.metrics.items, 2); assert.equal(h.released(), 1); });
+test("初回は開始日時を固定してから読み W を保存", async () => { const state: any = {}; const h = harness(state); const r = await runOrdersMirror({ ...h.deps, search: async (_sp: any, q: any) => { assert.equal(state.initial.startedAt, "2026-12-03T00:00:00.000Z"); assert.ok(q.createdAfter); assert.equal(q.createdBefore, state.initial.startedAt); return { orders: [sample], nextToken: null, throttled: false }; } }); assert.equal(state.w.w, "2026-12-02T23:45:00.000Z"); assert.equal(r.metrics.items, 2); assert.equal(h.released(), 1); });
 test("5ページで続きの印を保存し W はそのまま", async () => { const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { completedDate: "2026-12-03" } }; const h = harness(state); let n = 0; const r = await runOrdersMirror({ ...h.deps, search: async () => ({ orders: [], nextToken: `t${++n}`, throttled: false }) }); assert.equal(n, 5); assert.equal(state.w.token, "t5"); assert.equal(state.w.w, "2026-12-02T23:00:00Z"); assert.match(r.summary, /続き/); });
 test("2ページ目の失敗では W を進めない", async () => { const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { completedDate: "2026-12-03" } }; const h = harness(state); let n = 0; await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => { if (++n === 2) throw new Error("failed"); return { orders: [], nextToken: "t", throttled: false }; } })); assert.equal(state.w.w, "2026-12-02T23:00:00Z"); });
 test("429 と保存失敗では W を進めない", async () => { for (const failSave of [false, true]) { const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { completedDate: "2026-12-03" } }; const h = harness(state, { failSave }); await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => ({ orders: failSave ? [sample] : [], nextToken: null, throttled: !failSave }) })); assert.equal(state.w.w, "2026-12-02T23:00:00Z"); } });
-test("状態更新が false なら取得せず停止", async () => { const h = harness({}, { failSet: 1 }); let called = false; const r = await runOrdersMirror({ ...h.deps, search: async () => { called = true; return { orders: [], nextToken: null, throttled: false }; } }); assert.equal(called, false); assert.match(r.summary, /鍵を失った/); assert.equal(h.released(), 1); });
+test("状態更新が false なら取得せず停止", async () => { const h = harness({}, { failSet: 1 }); let called = false; await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => { called = true; return { orders: [], nextToken: null, throttled: false }; } }), /鍵を失った/); assert.equal(called, false); assert.equal(h.released(), 1); });
 test("240秒では次ページに進まない", async () => { const state: any = {}; const h = harness(state); let clock = Date.parse("2026-12-03T00:00:00Z"), calls = 0; const r = await runOrdersMirror({ ...h.deps, now: () => clock, search: async () => { calls++; clock += 240000; return { orders: [], nextToken: "t", throttled: false }; } }); assert.equal(calls, 1); assert.equal(state.initial.token, "t"); assert.match(r.summary, /時間上限/); });
 test("毎日の続きは固定範囲を使い W を動かさない", async () => { const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { date: "2026-12-03", window: { start: "a", end: "b" }, token: "t", tokenIssuedAt: "2026-12-02T23:59:00Z" } }; const h = harness(state); const r = await runOrdersMirror({ ...h.deps, search: async (_sp: any, q: any) => { assert.equal(q.lastUpdatedAfter, "a"); assert.equal(q.paginationToken, "t"); return { orders: [sample], nextToken: null, throttled: false }; } }); assert.equal(state.w.w, "2026-12-02T23:00:00Z"); assert.equal(state.daily.completedDate, "2026-12-03"); assert.equal(r.metrics.missed, 1); });
+
+
+test("save rejects lost lock", async () => {
+  const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { completedDate: "2026-12-03" } }; const h = harness(state);
+  const rpc = h.db.rpc; h.db.rpc = async (name: string, args: any) => name.endsWith("save") ? (assert.equal(args.p_owner, "owner"), { data: "鍵を失った" }) : rpc(name, args);
+  await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => ({ orders: [sample], nextToken: null, throttled: false }) }), /鍵を失った/); assert.equal(state.w.w, "2026-12-02T23:00:00Z");
+});
+test("clock anomaly stops search", async () => {
+  for (const state of [{ w: { w: "2026-12-03T00:00:00Z" }, daily: { completedDate: "2026-12-03" } }, { w: { w: "2026-12-02T23:00:00Z", window: { start: "2026-12-02T23:10:00Z", end: "2026-12-02T23:10:00Z" } }, daily: { completedDate: "2026-12-03" } }]) {
+    const h = harness(state); let called = false; const original = state.w.w;
+    await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => { called = true; return { orders: [], nextToken: null, throttled: false }; } }), /時計の異常/); assert.equal(called, false); assert.equal(state.w.w, original);
+  }
+});
+test("future tokens are discarded", async () => {
+  const future = "2026-12-03T00:01:00Z", window = { start: "2026-12-01T00:00:00Z", end: "2026-12-02T23:30:00Z" };
+  for (const state of [{ initial: { startedAt: "2026-12-02T00:00:00Z", token: "future", tokenIssuedAt: future } }, { w: { w: "2026-12-02T23:00:00Z" }, daily: { window, date: "2026-12-03", token: "future", tokenIssuedAt: future, missed: 7 } }, { w: { w: "2026-12-02T23:00:00Z", window, token: "future", tokenIssuedAt: future }, daily: { completedDate: "2026-12-03" } }]) {
+    const h = harness(state); await runOrdersMirror({ ...h.deps, search: async (_sp: any, q: any) => { assert.equal(q.paginationToken, undefined); return { orders: [], nextToken: null, throttled: false }; } });
+  }
+});
+test("daily total and expiry reset", async () => {
+  const state: any = { w: { w: "2026-12-02T23:00:00Z" } }; const h = harness(state); let calls = 0;
+  await runOrdersMirror({ ...h.deps, search: async () => ({ orders: ++calls === 1 ? [sample] : [], nextToken: "t", throttled: false }) });
+  assert.equal(state.daily.missed, 1);
+  const r = await runOrdersMirror({ ...h.deps, search: async () => ({ orders: [sample], nextToken: null, throttled: false }) }); assert.equal(r.metrics.missed, 2); assert.match(r.summary, /2/);
+  state.daily = { window: { start: "a", end: "b" }, date: "2026-12-03", token: "old", tokenIssuedAt: "2026-12-01T00:00:00Z", missed: 9 };
+  const reset = await runOrdersMirror({ ...h.deps, search: async (_sp: any, q: any) => { assert.equal(q.paginationToken, undefined); return { orders: [], nextToken: null, throttled: false }; } }); assert.equal(reset.metrics.missed, 0);
+});
+test("missing items fail", async () => {
+  for (const value of [undefined, [], null, {}]) { const state: any = { w: { w: "2026-12-02T23:00:00Z" }, daily: { completedDate: "2026-12-03" } }; const h = harness(state); let saved = false; const rpc = h.db.rpc;
+    h.db.rpc = async (name: string, args: any) => { if (name.endsWith("save")) saved = true; return rpc(name, args); };
+    await assert.rejects(runOrdersMirror({ ...h.deps, search: async () => ({ orders: [{ ...sample, orderItems: value }], nextToken: null, throttled: false }) }), /明細/); assert.equal(saved, false); assert.equal(state.w.w, "2026-12-02T23:00:00Z");
+  }
+});

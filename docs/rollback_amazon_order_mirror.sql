@@ -1,4 +1,5 @@
 BEGIN;
+DROP FUNCTION IF EXISTS public.amazon_order_mirror_save(text, jsonb, jsonb);
 DROP FUNCTION IF EXISTS public.amazon_order_mirror_save(jsonb, jsonb);
 DROP FUNCTION IF EXISTS public.amazon_order_mirror_release(text);
 DROP FUNCTION IF EXISTS public.amazon_order_mirror_set_state(text, text, jsonb);
