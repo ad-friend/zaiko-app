@@ -1,3 +1,4 @@
+import { runOrdersMirror } from "@/lib/amazon-order-mirror";
 /**
  * Vercel Cron 用エンドポイント（サーバ側で処理を完走させる）
  * - Authorization: Bearer ${CRON_SECRET}
@@ -484,6 +485,11 @@ export async function GET(req: NextRequest) {
       fetched = r.fetched;
       summary = r.summary;
       metrics = { ...metrics, ...r.metrics };
+    } else if (jobKey === "orders_mirror_poll") {
+      const r = await runOrdersMirror();
+      fetched = r.fetched;
+      summary = r.summary;
+      metrics = { ...metrics, ...r.metrics };
     } else if (jobKey === "orders_recent_poll") {
       const r = await runOrdersRecentPoll(req);
       fetched = r.fetched;
@@ -525,7 +531,7 @@ export async function GET(req: NextRequest) {
     }
 
     await finishJob(jobId, { status: "success", metrics });
-    const quietCronJobs = new Set(["orders_poll", "finances_poll", "listing_report_poll", "reconcile_poll"]);
+    const quietCronJobs = new Set(["orders_poll", "orders_mirror_poll", "finances_poll", "listing_report_poll", "reconcile_poll"]);
     if (!quietCronJobs.has(jobKey)) {
       await insertDashboardNotice({
         job_key: jobKey,
@@ -727,7 +733,7 @@ export async function GET(req: NextRequest) {
     const fetched = 0;
     const summary = `${jobKey}: 失敗${code ? `(${code})` : ""} / 取得 ${fetched}件`;
     await finishJob(jobId, { status: "error", metrics: { startedAt }, error_code: code, error_message: message });
-    const quietOnError = new Set(["orders_poll", "finances_poll", "listing_report_poll", "reconcile_poll"]);
+    const quietOnError = new Set(["orders_poll", "orders_mirror_poll", "finances_poll", "listing_report_poll", "reconcile_poll"]);
     if (!quietOnError.has(jobKey)) {
       await insertDashboardNotice({
         job_key: jobKey,
