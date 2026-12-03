@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isReadonlyApiRequest } from "@/lib/readonly-api-auth";
 import { SESSION_COOKIE, isMachineBearer, isValidSession } from "@/lib/app-auth";
 
 /**
@@ -18,6 +19,8 @@ export async function proxy(request: NextRequest) {
 
   if (await isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
   if (await isMachineBearer(request.headers.get("authorization"))) return NextResponse.next();
+
+  if (await isReadonlyApiRequest(pathname, request.method, request.headers.get("authorization"))) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "ログインしてください。" }, { status: 401 });
