@@ -24,7 +24,7 @@ export async function calculateCompare(db: DB, limit = 90000) {
     const ids = [...new Set([...heads.map(x => x.order_id), ...recent.map(x => x.amazon_order_id)])];
     const orders: any[] = [], stock: any[] = [], items: any[] = [];
     for (const group of chunks(ids, 100)) {
-      orders.push(...await all(() => db.from('amazon_orders').select('amazon_order_id,sku,condition_id,reconciliation_status,quantity,jan_code,created_at').in('amazon_order_id', group).order('amazon_order_id').order('sku'), check));
+      orders.push(...await all(() => db.from('amazon_orders').select('amazon_order_id,sku,condition_id,reconciliation_status,quantity,jan_code,created_at').in('amazon_order_id', group).order('amazon_order_id').order('sku').order('id'), check));
       stock.push(...await all(() => db.from('inbound_items').select('order_id,jan_code,condition_type,parent_item_id').in('order_id', group).order('order_id').order('id'), check));
       items.push(...await all(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity,condition_type,condition_source').in('order_id', group).order('order_id').order('order_item_id'), check));
     }

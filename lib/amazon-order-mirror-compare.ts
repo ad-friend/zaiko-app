@@ -34,10 +34,13 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
       }
       return map;
     };
-    const returnedSkus = new Set(old.filter(x => x.reconciliation_status === 'returned').map(x => x.sku));
-    if (returnedSkus.size) counts['返品済み']++;
-    const a = bySku(lines.filter(x => !returnedSkus.has(x.sku)), 'condition_type');
-    const b = bySku(active.filter(x => !returnedSkus.has(x.sku)), 'condition_id');
+    // 返品済みの行は、その数量だけ写しから引いて比べる（同じ SKU に返品と未返品が混ざっても残りを比べる）
+    const returnedQty = new Map<string, number>();
+    for (const x of old.filter(x => x.reconciliation_status === 'returned')) returnedQty.set(String(x.sku ?? ''), (returnedQty.get(String(x.sku ?? '')) ?? 0) + Number(x.quantity ?? 0));
+    if (returnedQty.size) counts['返品済み']++;
+    const a = bySku(lines, 'condition_type');
+    const b = bySku(active, 'condition_id');
+    const mirrorQty = (s: string) => Math.max(0, (a.get(s)?.quantity ?? 0) - (returnedQty.get(s) ?? 0));
     const skus = [...new Set([...a.keys(), ...b.keys()])];
     const detail = skus.map(sku => ({ sku, mirror: a.get(sku) ?? null, current: b.get(sku) ?? null }));
     if (h?.reflection_reason === '同じ時刻で中身が違う') counts['同じ時刻で中身が違う']++;
@@ -50,10 +53,11 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
     else if (!old.length) { if (waiting) counts['待ち']++; else add('新しい窓口だけ'); }
     else {
       const cancelled = h.order_status === 'CANCELLED';
-      const oldCancelled = old.every(x => x.reconciliation_status === 'canceled');
+      // キャンセルの行があり、残りが全部キャンセルか返品済み（返品だけの注文はキャンセルとみなさない）
+      const oldCancelled = old.some(x => x.reconciliation_status === 'canceled') && old.every(x => ['canceled', 'returned'].includes(String(x.reconciliation_status)));
       if (cancelled !== oldCancelled && !waiting) add('キャンセルの違い');
       if (!cancelled && !oldCancelled) {
-        if (skus.some(s => (a.get(s)?.quantity ?? 0) !== (b.get(s)?.quantity ?? 0))) { add('数量の違い'); if (skus.some(s => (a.get(s)?.quantity ?? 0) < (b.get(s)?.quantity ?? 0))) counts['一部キャンセル']++; }
+        if (skus.some(s => mirrorQty(s) !== (b.get(s)?.quantity ?? 0))) { add('数量の違い'); if (skus.some(s => mirrorQty(s) < (b.get(s)?.quantity ?? 0))) counts['一部キャンセル']++; }
         if (skus.some(s => { const x = a.get(s), y = b.get(s); return x && y && x.conditions.some(c => c !== '不明' && y.conditions.some(d => d !== '不明' && c !== d)); })) add('新品中古の違い');
       }
       if (!reasons.size) counts['一致']++;

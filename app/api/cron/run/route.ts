@@ -487,10 +487,14 @@ export async function GET(req: NextRequest) {
       summary = r.summary;
       metrics = { ...metrics, ...r.metrics };
     } else if (jobKey === "orders_mirror_poll") {
+      const mirrorStarted = Date.now();
       const r = await runOrdersMirror();
       fetched = r.fetched;
       summary = r.summary;
-      try { const db = await createCompareClient(); await markCompare(db, r.savedOrderIds); { const result = await runDailyCompareWhenReady(db, r.dailyCompletedDate); if (result) summary += result.complete ? ` / 照合: 一致 ${result.counts["一致"]}・違い ${result.differences.length}・待ち ${result.counts["待ち"]}・保留 ${result.counts["保留中"]}・不明 ${result.counts["不明"]}・在庫不足 ${result.counts["在庫不足"]}` : ` / 照合: 未完了（${result.reason}）`; } } catch { summary += " / 照合: 未完了（読み取りまたは保存に失敗）"; }
+      // 300秒の上限に収めるため、写しに時間がかかった回は照合を次の回へ回す（印は180秒まで、毎日の照合は150秒まで）
+      const elapsed = () => Date.now() - mirrorStarted;
+      if (elapsed() >= 180000) summary += " / 照合: 次の回へ（写しに時間がかかった）";
+      else try { const db = await createCompareClient(); await markCompare(db, r.savedOrderIds); if (elapsed() >= 150000) summary += " / 照合: 次の回へ（写しに時間がかかった）"; else { const result = await runDailyCompareWhenReady(db, r.dailyCompletedDate); if (result) summary += result.complete ? ` / 照合: 一致 ${result.counts["一致"]}・違い ${result.differences.length}・待ち ${result.counts["待ち"]}・保留 ${result.counts["保留中"]}・不明 ${result.counts["不明"]}・在庫不足 ${result.counts["在庫不足"]}` : ` / 照合: 未完了（${result.reason}）`; } } catch { summary += " / 照合: 未完了（読み取りまたは保存に失敗）"; }
       metrics = { ...metrics, ...r.metrics, summary };
     } else if (jobKey === "orders_recent_poll") {
       const r = await runOrdersRecentPoll(req);

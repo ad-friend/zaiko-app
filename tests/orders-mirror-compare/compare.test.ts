@@ -12,7 +12,7 @@ const stock = { order_id: 'o', jan_code: 'A', condition_type: '新品', parent_i
 const run = (x = {}) => compareOrderMirror({ heads: [head], items: [item], orders: [order], stock: [stock], mappings: [], t0, now, ...x });
 test('一致と同じ SKU の複数行', () => { assert.equal(run().counts['一致'], 1); assert.equal(run({items:[item,item], orders:[order,order], stock:[stock,stock]}).counts['一致'], 1); });
 test('待ちと期限後、今の窓口だけ、T0 前', () => { assert.equal(run({ orders: [] }).counts['待ち'],1); assert.equal(run({ orders: [], heads:[{...head,amazon_updated_at:'2026-12-04T08:44:59Z'}] }).counts['新しい窓口だけ'],1); assert.equal(run({ heads: [] }).counts['今の窓口だけ'],1); assert.equal(run({ heads: [], orders:[{...order,created_at:'2026-12-02T00:00:00Z'}] }).differences.length,0); });
-test('数量、新品中古、不明、返品', () => { assert.equal(run({items:[{...item,quantity:2}]}).counts['数量の違い'],1); assert.equal(run({items:[{...item,quantity:0}]}).counts['一部キャンセル'],1); assert.equal(run({items:[{...item,condition_type:'中古',condition_source:'FBA在庫'}]}).counts['新品中古の違い'],1); assert.equal(run({items:[{...item,condition_type:'不明'}]}).counts['不明'],1); assert.equal(run({orders:[order,{...order,quantity:9,reconciliation_status:'returned'}]}).counts['一致'],1); });
+test('数量、新品中古、不明、返品', () => { assert.equal(run({items:[{...item,quantity:2}]}).counts['数量の違い'],1); assert.equal(run({items:[{...item,quantity:0}]}).counts['一部キャンセル'],1); assert.equal(run({items:[{...item,condition_type:'中古',condition_source:'FBA在庫'}]}).counts['新品中古の違い'],1); assert.equal(run({items:[{...item,condition_type:'不明'}]}).counts['不明'],1); assert.equal(run({items:[{...item,quantity:2}],orders:[order,{...order,quantity:1,reconciliation_status:'returned'}]}).counts['一致'],1); });
 test('在庫は JAN と親を数える', () => { const maps=[{sku:'s',jan_code:'A',quantity:1},{sku:'s',jan_code:'B',quantity:1}]; assert.equal(run({mappings:maps,stock:[stock,stock]}).counts['在庫不足'],1); assert.equal(run({stock:[{...stock,parent_item_id:1}]}).counts['在庫不足'],1); assert.equal(run({orders:[{...order,jan_code:null}],mappings:[]}).counts['在庫判定できず'],1); });
 test('キャンセル、保留、対象外', () => { const old={...head,amazon_updated_at:'2026-12-04T08:00:00Z'}; assert.equal(run({heads:[{...old,order_status:'CANCELLED'}]}).counts['キャンセルの違い'],1); assert.equal(run({heads:[old],orders:[{...order,reconciliation_status:'canceled'}]}).counts['キャンセルの違い'],1); assert.equal(run({heads:[{...head,order_status:'PENDING'}]}).counts['保留なのに今の窓口にある'],1); assert.equal(run({heads:[{...head,order_status:'UNFULFILLABLE'}]}).counts['対象外'],1); });
 test('DB の途中失敗は件数を出さない', async () => { const db={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{value:{startedAt:t0}}})}),or:()=>({order:()=>({range:async()=>({error:new Error('失敗')})})})})})}; const r=await calculateCompare(db); assert.equal(r.complete,false); assert.equal('counts' in r,false); });
@@ -25,7 +25,7 @@ test('中古の細かい状態と completed の在庫', () => {
   assert.equal(run({ orders: [{ ...order, reconciliation_status: 'completed' }], stock: [] }).counts['在庫不足'], 1);
 });
 test('返品済み SKU は数量と状態を比較しない', () => {
-  const result = run({ items: [{ ...item, quantity: 8, condition_type: '中古' }], orders: [{ ...order, reconciliation_status: 'returned' }] });
+  const result = run({ items: [{ ...item, quantity: 1, condition_type: '中古' }], orders: [{ ...order, reconciliation_status: 'returned' }] });
   assert.equal(result.counts['返品済み'], 1);
   assert.equal(result.counts['数量の違い'], 0);
   assert.equal(result.counts['新品中古の違い'], 0);
@@ -74,4 +74,15 @@ test('読み直し完了日が今日でない回は毎日照合を呼ばない',
 test('時間上限では未完了で件数を出さない', async () => {
   const result = await calculateCompare(fakeDb({ initial: { startedAt: t0 } }), 0);
   assert.equal(result.complete, false); assert.equal('counts' in result, false);
+});
+test('同じ SKU に返品と未返品が混ざると、残りの数量を比べる', () => {
+  const ok = run({ items: [{ ...item, quantity: 2 }], orders: [order, { ...order, reconciliation_status: 'returned' }] });
+  assert.equal(ok.counts['一致'], 1); assert.equal(ok.counts['返品済み'], 1);
+  const ng = run({ items: [{ ...item, quantity: 3 }], orders: [order, { ...order, reconciliation_status: 'returned' }] });
+  assert.equal(ng.counts['数量の違い'], 1);
+});
+test('キャンセルと返品済みだけの今の行は、キャンセルとして合う。返品だけはキャンセルにしない', () => {
+  const old = { ...head, amazon_updated_at: '2026-12-04T08:00:00Z' };
+  assert.equal(run({ heads: [{ ...old, order_status: 'CANCELLED' }], orders: [{ ...order, reconciliation_status: 'canceled' }, { ...order, reconciliation_status: 'returned' }] }).counts['キャンセルの違い'], 0);
+  assert.equal(run({ heads: [old], orders: [{ ...order, reconciliation_status: 'returned' }] }).counts['キャンセルの違い'], 0);
 });
