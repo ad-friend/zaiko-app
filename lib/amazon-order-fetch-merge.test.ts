@@ -20,4 +20,6 @@ assert.deepEqual(mergeFetchedOrders([{ ...row, jan_code: null }], [{ ...old, jan
 assert.deepEqual(mergeFetchedOrders([row], [{ ...old, asin: null }]), { ...empty, fills: [{ id: 1, column: "asin", value: "asin" }] });
 assert.deepEqual(mergeFetchedOrders([row], [{ ...old, amazon_order_id: "B", jan_code: null }]), { insertRows: [row], fills: [], differenceOrderIds: [] });
 assert.deepEqual(mergeFetchedOrders([{ ...row, quantity: 2 }], [{ ...old, jan_code: null }]), { ...empty, differenceOrderIds: ["A"] });
+// 同じ SKU が2行ある注文でも、1行だけの SKU（B）は当たる行が決まるので埋める。2行ある SKU（sku）は埋めない
+assert.deepEqual(mergeFetchedOrders([row, { ...row, line_index: 1 }, { ...row, sku: "B", line_index: 2, jan_code: "456" }], [{ ...old, jan_code: null }, { ...old, id: 2, line_index: 1, jan_code: null }, { ...old, id: 3, sku: "B", line_index: 2, jan_code: null }]), { ...empty, fills: [{ id: 3, column: "jan_code", value: "456" }] });
 console.log("注文取り込みの比較テストが成功しました。");
