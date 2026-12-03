@@ -5,7 +5,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
-import { applyPreservedReconciliationStatusForUpsert } from "@/lib/amazon-order-reconciliation-status";
+import { mergeFetchedOrders } from "@/lib/amazon-order-fetch-merge";
+import { readExistingOrderRows, formatOrderFetchError } from "@/lib/amazon-order-existing-rows";
 import { handleOrderCancellation } from "@/lib/amazon-cancellation";
 import { buildLocalJanLookupMaps, resolveJanFromLocalMaps } from "@/lib/amazon-order-local-jan";
 import { amazonOrderItemQuantity } from "@/lib/amazon-order-item-quantity";
@@ -236,50 +237,80 @@ export async function GET(request: NextRequest) {
     }
 
     const distinctOrderIds = [...new Set(rows.map((r) => r.amazon_order_id))];
-    const { data: existingStatuses } = await supabase
-      .from("amazon_orders")
-      .select("amazon_order_id, sku, line_index, reconciliation_status")
-      .in("amazon_order_id", distinctOrderIds);
-    applyPreservedReconciliationStatusForUpsert(rows, existingStatuses ?? []);
+    // 既にある注文の行を読む（読めなければ止める。「行がない」と見て入れ直さないため）
+    // Supabase の型をそのまま当てると型の計算が深くなりすぎる（TS2589）ので、読み取りに使う形として渡す
+    const existingRows = await readExistingOrderRows(
+      supabase as unknown as Parameters<typeof readExistingOrderRows>[0],
+      distinctOrderIds
+    );
 
-    const { data: upserted, error } = await supabase
-      .from("amazon_orders")
-      .upsert(
-        rows.map((r) => ({
-          ...r,
-          updated_at: new Date().toISOString(),
-        })),
-        {
-          onConflict: "amazon_order_id,sku,line_index",
-          ignoreDuplicates: false,
-        }
-      )
-      .select("id");
+    // 既にある注文は足さない・上書きしない。空の JAN・ASIN だけ埋める。中身が違う注文は書かずに数える
+    const { insertRows, fills, differenceOrderIds } = mergeFetchedOrders(rows, existingRows);
 
-    if (error) {
-      if (error.code === "42P01") {
-        return NextResponse.json(
+    let rowsUpserted = 0;
+    if (insertRows.length > 0) {
+      const { data: upserted, error } = await supabase
+        .from("amazon_orders")
+        .upsert(
+          insertRows.map((r) => ({
+            ...r,
+            updated_at: new Date().toISOString(),
+          })),
           {
-            error:
-              "amazon_orders テーブルが存在しません。docs/amazon_orders_table.sql、docs/migration_amazon_orders_line_index.sql、docs/migration_amazon_orders_drop_order_sku_unique.sql を実行し、(amazon_order_id, sku, line_index) の UNIQUE のみになっているか確認してください。",
-          },
-          { status: 500 }
-        );
+            onConflict: "amazon_order_id,sku,line_index",
+            ignoreDuplicates: true,
+          }
+        )
+        .select("id");
+
+      if (error) {
+        if (error.code === "42P01") {
+          return NextResponse.json(
+            {
+              error:
+                "amazon_orders テーブルが存在しません。docs/amazon_orders_table.sql、docs/migration_amazon_orders_line_index.sql、docs/migration_amazon_orders_drop_order_sku_unique.sql を実行し、(amazon_order_id, sku, line_index) の UNIQUE のみになっているか確認してください。",
+            },
+            { status: 500 }
+          );
+        }
+        throw error;
       }
-      throw error;
+      rowsUpserted = Array.isArray(upserted) ? upserted.length : 0;
     }
 
-    const rowsUpserted = Array.isArray(upserted) ? upserted.length : 0;
+    let rowsFilled = 0;
+    let fillFailures = 0;
+    for (const { id, column, value } of fills) {
+      // まだ空（null か ''）のときだけ書く。同時に補完・人が入れた値を消さないため
+      const { data, error: fillError } = await supabase
+        .from("amazon_orders")
+        .update({ [column]: value, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .or(`${column}.is.null,${column}.eq.`)
+        .select("id");
+      if (fillError) {
+        fillFailures++;
+        console.warn(`[fetch-orders] 空欄の補完に失敗 id=${id} ${column}:`, fillError.message);
+        continue;
+      }
+      rowsFilled += data?.length ?? 0;
+    }
+    if (differenceOrderIds.length > 0) {
+      console.warn(`[fetch-orders] 中身が違う注文 ${differenceOrderIds.length}件（書いていません）:`, differenceOrderIds.slice(0, 20));
+    }
 
     return NextResponse.json({
       ok: true,
-      message: "注文データを取得し、amazon_orders に保存しました。",
+      message: `注文データを取得しました。新しい行 ${rowsUpserted}、埋めた所 ${rowsFilled}、中身が違う注文 ${differenceOrderIds.length}（書いていません）${fillFailures > 0 ? `、補完の失敗 ${fillFailures}` : ""}`,
       ordersFetched: allOrders.length,
       orderItemsProcessed: rows.length,
       rowsUpserted,
+      rowsFilled,
+      ordersWithDifferences: differenceOrderIds.length,
+      differenceOrderIds: differenceOrderIds.slice(0, 20),
     });
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "注文の取得・保存に失敗しました。";
+    const message = formatOrderFetchError(e);
     console.error("[fetch-orders]", e);
     return NextResponse.json({ error: message }, { status: 500 });
   }
