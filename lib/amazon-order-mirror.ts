@@ -23,13 +23,14 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
   const rpc = async (name: string, args: object) => { const { data, error } = await db.rpc(name, args); if (error) throw new Error(`${name} に失敗しました`); return data; };
   const locked = await rpc("amazon_order_mirror_try_lock", { p_owner: owner, p_ttl_seconds: 600 });
   const metrics: Record<string, any> = { orders: 0, items: 0, saved: { "新しく写した": 0, "更新した": 0, "古いので無視": 0, "同じ": 0, "同じ時刻で中身が違う": 0 }, conditions: { "注文": 0, "出品の表": 0, "FBA在庫": 0, "不明": 0 }, w: null, mode: "", missed: 0 };
-  const result = (message: string) => ({ fetched: metrics.orders as number, summary: `注文の写し: ${message} / 注文 ${metrics.orders}件・明細 ${metrics.items}件・不明 ${metrics.conditions["不明"]}件・新規 ${metrics.saved["新しく写した"]}件・W ${metrics.w ?? "なし"}${metrics.mode === "daily" ? `・拾えていなかった数 ${metrics.missed}件` : ""}`, metrics });
+  const savedOrderIds: string[] = []; let dailyCompletedDate: string | null = null;
+  const result = (message: string) => ({ savedOrderIds, dailyCompletedDate, fetched: metrics.orders as number, summary: `注文の写し: ${message} / 注文 ${metrics.orders}件・明細 ${metrics.items}件・不明 ${metrics.conditions["不明"]}件・新規 ${metrics.saved["新しく写した"]}件・W ${metrics.w ?? "なし"}${metrics.mode === "daily" ? `・拾えていなかった数 ${metrics.missed}件` : ""}`, metrics });
   if (!locked) return result("ほかの回が動いている");
   try {
     const { data, error } = await db.from("amazon_order_mirror_state").select("key,value").in("key", ["w", "daily", "initial"]);
     if (error) throw new Error("写しの処理に失敗しました");
     const states: Record<string, any> = {}; for (const row of data ?? []) states[row.key] = row.value ?? {};
-    let w = states.w ?? { w: null }; let daily = states.daily ?? {}; let initial = states.initial ?? {};
+    let w = states.w ?? { w: null }; let daily = states.daily ?? {}; let initial = states.initial ?? {}; dailyCompletedDate = daily.completedDate ?? null;
     metrics.w = w.w ?? null;
     const set = async (key: string, value: any) => await rpc("amazon_order_mirror_set_state", { p_owner: owner, p_key: key, p_value: value }) === true;
     let mode: string, window: { start: string; end: string }, token: string | null, date: string | undefined;
@@ -67,13 +68,13 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
           item.condition_type = resolved.condition; item.condition_source = resolved.source; item.condition_estimated = resolved.estimated; item.condition_decided_at = new Date(now()).toISOString(); metrics.items++; metrics.conditions[resolved.source]++; }
         const saved = await rpc("amazon_order_mirror_save", { p_owner: owner, p_order: row.order, p_items: row.items });
         if (saved === "鍵を失った") throw new Error("鍵を失ったため中止");
-        if (!(saved in metrics.saved)) throw new Error("写しの処理に失敗しました"); metrics.saved[saved]++;
+        if (!(saved in metrics.saved)) throw new Error("写しの処理に失敗しました"); metrics.saved[saved]++; savedOrderIds.push(row.order.order_id);
         if (mode === "daily" && (saved === "新しく写した" || saved === "更新した")) metrics.missed++;
       }
       token = response.nextToken;
       if (!token) {
         if (mode === "initial") { w = { w: planInitial(initial.startedAt).completedW }; if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
-        else if (mode === "daily") { if (!await set("daily", { completedDate: date, window: null, token: null, missed: metrics.missed })) throw new Error("鍵を失ったため中止"); }
+        else if (mode === "daily") { if (!await set("daily", { completedDate: date, window: null, token: null, missed: metrics.missed })) throw new Error("鍵を失ったため中止"); dailyCompletedDate = date ?? null; }
         else { w = advanceAfterRun(w, { type: "complete" }); if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
         return result("完了");
       }
@@ -85,3 +86,5 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
     return result("5ページ・続きあり");
   } finally { await rpc("amazon_order_mirror_release", { p_owner: owner }); }
 }
+
+

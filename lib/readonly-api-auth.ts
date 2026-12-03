@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { safeEqual } from "./app-auth";
 import { readCosts } from "./inventory-average-cost";
 
-const paths = new Set(["/api/readonly/costs"]);
+const paths = new Set(["/api/readonly/costs", "/api/readonly/orders-compare"]);
 export async function isReadonlyApiRequest(pathname: string, method: string, authorization: string | null): Promise<boolean> {
   const key = process.env.READONLY_API_KEY;
   if (!paths.has(pathname) || method !== "GET" || !key || !authorization?.startsWith("Bearer ")) return false;
@@ -38,3 +38,4 @@ export async function readonlyCostsResponse(client: SupabaseClient, pathname: st
     return NextResponse.json({ error: "平均原価を取得できませんでした" }, { status: 500, headers });
   }
 }
+

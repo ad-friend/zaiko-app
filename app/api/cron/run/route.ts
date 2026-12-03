@@ -1,3 +1,4 @@
+import { createCompareClient, markCompare, runDailyCompareWhenReady } from "@/lib/amazon-order-mirror-compare-db";
 import { runOrdersMirror } from "@/lib/amazon-order-mirror";
 /**
  * Vercel Cron 用エンドポイント（サーバ側で処理を完走させる）
@@ -489,7 +490,8 @@ export async function GET(req: NextRequest) {
       const r = await runOrdersMirror();
       fetched = r.fetched;
       summary = r.summary;
-      metrics = { ...metrics, ...r.metrics, summary: r.summary };
+      try { const db = await createCompareClient(); await markCompare(db, r.savedOrderIds); { const result = await runDailyCompareWhenReady(db, r.dailyCompletedDate); if (result) summary += result.complete ? ` / 照合: 一致 ${result.counts["一致"]}・違い ${result.differences.length}・待ち ${result.counts["待ち"]}・保留 ${result.counts["保留中"]}・不明 ${result.counts["不明"]}・在庫不足 ${result.counts["在庫不足"]}` : ` / 照合: 未完了（${result.reason}）`; } } catch { summary += " / 照合: 未完了（読み取りまたは保存に失敗）"; }
+      metrics = { ...metrics, ...r.metrics, summary };
     } else if (jobKey === "orders_recent_poll") {
       const r = await runOrdersRecentPoll(req);
       fetched = r.fetched;
@@ -748,4 +750,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: message, jobKey }, { status: 500 });
   }
 }
+
+
 
