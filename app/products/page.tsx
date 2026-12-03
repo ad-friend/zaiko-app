@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Save, X, Download, Upload, Search, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react";
 
+type Cost = { jan_code: string; condition: "new" | "used"; count: number; average: number | null; status: string };
+type CostsResponse = { costs: Cost[]; calculated_at: string };
+
 type ProductRow = {
   jan_code: string;
   brand: string | null;
@@ -32,6 +35,8 @@ const inputClass = "flex h-10 w-full rounded-md border border-slate-200 bg-white
 const buttonClass = "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 h-10 px-6 py-2 shadow-sm active:scale-[0.98] duration-100";
 
 export default function ProductsPage() {
+  const [costs, setCosts] = useState<CostsResponse | null>(null);
+  const [costError, setCostError] = useState(false);
   const [rows, setRows] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [janCode, setJanCode] = useState("");
@@ -69,6 +74,25 @@ export default function ProductsPage() {
   useEffect(() => {
     fetchRows();
   }, [fetchRows]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/products/costs").then(async (res) => {
+      if (!res.ok) throw new Error("costs failed");
+      const data = await res.json() as CostsResponse;
+      if (active) setCosts(data);
+    }).catch(() => { if (active) setCostError(true); });
+    return () => { active = false; };
+  }, []);
+
+  const costByKey = new Map(costs?.costs.map((cost) => [JSON.stringify([cost.jan_code, cost.condition]), cost]));
+  const costCell = (jan: string, condition: "new" | "used") => {
+    if (costError) return "取得できず";
+    if (!costs) return "読込中";
+    const cost = costByKey.get(JSON.stringify([jan.trim(), condition]));
+    if (!cost) return "—";
+    return <><div className="whitespace-nowrap">{cost.average == null ? "—" : `${Math.round(cost.average).toLocaleString("ja-JP")}円`}</div><div className="whitespace-nowrap text-xs text-slate-500">（販売中{cost.count}個）</div>{cost.status !== "確定" && <span className="rounded bg-amber-100 px-1 text-xs text-amber-800 whitespace-nowrap">{cost.status}</span>}</>;
+  };
 
   const requestSort = (key: string) => {
     setSortConfig((p) => (p.key !== key ? { key, direction: "asc" } : p.direction === "asc" ? { key, direction: "desc" } : { key: null, direction: "asc" }));
@@ -451,6 +475,12 @@ const handleJanCodeCheck = async (jan: string) => {
                           <SortBtn k="current_stock">現在庫数</SortBtn>
                         </div>
                       </th>
+                      {["新品", "中古"].map((condition) => (
+                        <th key={condition} className="px-3 py-4 text-right">
+                          <span className="whitespace-nowrap">販売中の平均</span><br /><span className="whitespace-nowrap">（{condition}）</span>
+                          {condition === "新品" && costs && <div className="text-xs font-normal normal-case">計算時刻 {new Date(costs.calculated_at).toLocaleString("ja-JP")}</div>}
+                        </th>
+                      ))}
                       <th className="px-6 py-4 w-24 text-center">操作</th>
                     </tr>
                   </thead>
@@ -497,6 +527,8 @@ const handleJanCodeCheck = async (jan: string) => {
                         <td className="px-6 py-4 text-right tabular-nums whitespace-nowrap text-slate-800">
                           <span className="inline-block min-w-[4.5rem] text-right">{row.current_stock} 個</span>
                         </td>
+                        <td className="px-3 py-4 text-right">{costCell(row.jan_code, "new")}</td>
+                        <td className="px-3 py-4 text-right">{costCell(row.jan_code, "used")}</td>
                         <td className="px-6 py-4 text-center">
                           {editingJanCode === row.jan_code ? (
                             <div className="flex justify-center gap-1">
