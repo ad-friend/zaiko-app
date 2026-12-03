@@ -8,7 +8,7 @@ const time = (value: string | Date) => { const n = new Date(value).getTime(); if
 
 export function planInitial(now: string | Date) {
   const started = time(now);
-  return { startedAt: iso(started), start: iso(started - 90 * day), end: iso(started), statuses: ["PENDING", "PENDING_AVAILABILITY", "UNSHIPPED", "PARTIALLY_SHIPPED"], completedW: iso(started - 15 * minute) };
+  return { startedAt: iso(started), start: iso(started - 90 * day), end: iso(started - 3 * minute), statuses: ["PENDING", "PENDING_AVAILABILITY", "UNSHIPPED", "PARTIALLY_SHIPPED"], completedW: iso(started - 15 * minute) };
 }
 export function planWindow(state: MirrorState, now: string | Date) {
   const current = time(now);
