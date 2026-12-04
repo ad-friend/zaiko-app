@@ -439,6 +439,7 @@ export default function AmazonReconcileManager() {
       const RECONCILE_SALES_MAX_ROUNDS = 300;
       let totalReconciled = 0;
       let totalSkippedReconcile = 0;
+      const refundHeldOrderIds = new Set<string>();
 
       for (let round = 0; round < RECONCILE_SALES_MAX_ROUNDS; round += 1) {
         const reconcileRes = await fetch("/api/amazon/reconcile-sales", {
@@ -453,20 +454,27 @@ export default function AmazonReconcileManager() {
             reconcileData && typeof reconcileData.error === "string"
               ? reconcileData.error
               : reconcileParsed.raw.slice(0, 300);
-          message += ` / 自動消込: 失敗 (${msg || "エラー"})`;
+          const code = typeof reconcileData?.code === "string" && reconcileData.code ? `（${reconcileData.code}）` : "";
+          message += ` / 自動消込: 失敗 (${msg || "エラー"}${code})`;
           break;
         }
 
         const processedOrders = Number(reconcileData?.processedOrders ?? 0);
-        totalReconciled += Number(reconcileData?.reconciledCount ?? 0);
+        const roundReconciled = Number(reconcileData?.reconciledCount ?? 0);
+        totalReconciled += roundReconciled;
+        if (Array.isArray(reconcileData?.refundHeldOrderIds)) {
+          for (const id of reconcileData.refundHeldOrderIds) {
+            if (typeof id === "string") refundHeldOrderIds.add(id);
+          }
+        }
         totalSkippedReconcile += Number(reconcileData?.skippedCount ?? 0);
 
-        if (processedOrders <= 0) break;
+        if (processedOrders <= 0 || roundReconciled === 0) break;
         await new Promise((r) => setTimeout(r, 150));
       }
 
       message += ` / 自動消込: ${totalReconciled}件成功 (保留: ${totalSkippedReconcile}件)`;
-      await fetchPendingFinances();
+      if (refundHeldOrderIds.size > 0) message += ` / 返金の手動待ち ${refundHeldOrderIds.size}件`;
 
       setFinanceResult({ message, type: "success" });
     } catch (e) {
@@ -475,6 +483,7 @@ export default function AmazonReconcileManager() {
         type: "error",
       });
     } finally {
+      await fetchPendingFinances();
       setIsFetchingFinances(false);
     }
   };
@@ -518,6 +527,7 @@ export default function AmazonReconcileManager() {
       const RECONCILE_SALES_MAX_ROUNDS = 300;
       let totalReconciled = 0;
       let totalSkippedReconcile = 0;
+      const refundHeldOrderIds = new Set<string>();
       for (let round = 0; round < RECONCILE_SALES_MAX_ROUNDS; round += 1) {
         const reconcileRes = await fetch("/api/amazon/reconcile-sales", {
           method: "POST",
@@ -531,17 +541,24 @@ export default function AmazonReconcileManager() {
             reconcileData && typeof reconcileData.error === "string"
               ? reconcileData.error
               : reconcileParsed.raw.slice(0, 300);
-          message += ` / 自動消込: 失敗 (${rmsg || "エラー"})`;
+          const code = typeof reconcileData?.code === "string" && reconcileData.code ? `（${reconcileData.code}）` : "";
+          message += ` / 自動消込: 失敗 (${rmsg || "エラー"}${code})`;
           break;
         }
         const processedOrders = Number(reconcileData?.processedOrders ?? 0);
-        totalReconciled += Number(reconcileData?.reconciledCount ?? 0);
+        const roundReconciled = Number(reconcileData?.reconciledCount ?? 0);
+        totalReconciled += roundReconciled;
+        if (Array.isArray(reconcileData?.refundHeldOrderIds)) {
+          for (const id of reconcileData.refundHeldOrderIds) {
+            if (typeof id === "string") refundHeldOrderIds.add(id);
+          }
+        }
         totalSkippedReconcile += Number(reconcileData?.skippedCount ?? 0);
-        if (processedOrders <= 0) break;
+        if (processedOrders <= 0 || roundReconciled === 0) break;
         await new Promise((r) => setTimeout(r, 150));
       }
       message += ` / 自動消込: ${totalReconciled}件成功 (保留: ${totalSkippedReconcile}件)`;
-      await fetchPendingFinances();
+      if (refundHeldOrderIds.size > 0) message += ` / 返金の手動待ち ${refundHeldOrderIds.size}件`;
 
       setFinanceResult({ message, type: "success" });
     } catch (e) {
@@ -550,6 +567,7 @@ export default function AmazonReconcileManager() {
         type: "error",
       });
     } finally {
+      await fetchPendingFinances();
       setIsFetchingFinancesByOrderId(false);
     }
   };
@@ -562,6 +580,7 @@ export default function AmazonReconcileManager() {
       let totalReconciled = 0;
       let totalSkipped = 0;
       let lastServerMessage = "";
+      const refundHeldOrderIds = new Set<string>();
 
       for (let round = 0; round < RECONCILE_SALES_MAX_ROUNDS; round += 1) {
         const res = await fetch("/api/amazon/reconcile-sales", {
@@ -573,34 +592,40 @@ export default function AmazonReconcileManager() {
         const data = json as any;
         if (!res.ok) {
           const msg = data && typeof data.error === "string" ? data.error : raw.slice(0, 300);
-          throw new Error(msg || "本消込に失敗しました");
+          const code = typeof data?.code === "string" && data.code ? `（${data.code}）` : "";
+          throw new Error(`${msg || "本消込に失敗しました"}${code}`);
         }
         const processedOrders = Number(data?.processedOrders ?? 0);
         const roundReconciled = Number(data?.reconciledCount ?? 0);
         const roundSkipped = Number(data?.skippedCount ?? 0);
         totalReconciled += roundReconciled;
         totalSkipped += roundSkipped;
+        if (Array.isArray(data?.refundHeldOrderIds)) {
+          for (const id of data.refundHeldOrderIds) {
+            if (typeof id === "string") refundHeldOrderIds.add(id);
+          }
+        }
         if (typeof data?.message === "string") lastServerMessage = data.message;
         // 処理対象注文が 0 なら打ち止め（未紐付きなし／在庫引当済みのバッチが組めない）
-        if (processedOrders <= 0) break;
+        if (processedOrders <= 0 || roundReconciled === 0) break;
         await new Promise((r) => setTimeout(r, 150));
       }
 
       const detail =
-        totalReconciled === 0 && totalSkipped === 0 && lastServerMessage
+        totalReconciled === 0 && totalSkipped === 0 && refundHeldOrderIds.size === 0 && lastServerMessage
           ? ` ${lastServerMessage}`
           : "";
       setFinanceResult({
         type: "success",
-        message: `本消込: ${totalReconciled}件成功（保留: ${totalSkipped}件）${detail}`,
+        message: `本消込: ${totalReconciled}件成功（保留: ${totalSkipped}件）${refundHeldOrderIds.size > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.size}件` : ""}${detail}`,
       });
-      await fetchPendingFinances();
     } catch (e) {
       setFinanceResult({
         type: "error",
         message: e instanceof Error ? e.message : "本消込に失敗しました",
       });
     } finally {
+      await fetchPendingFinances();
       setIsProcessingOnly(false);
     }
   };

@@ -7,6 +7,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { formatUnknownError } from "@/lib/format-api-error";
 import { earliestPostedDateIso } from "@/lib/settlement-posted-date";
 import { isAdjustmentTransactionTypeNormalized } from "@/lib/pending-finance-group-kind";
 import { sumSubtreeCostsByRootId } from "@/lib/inventory-assembly";
@@ -505,6 +506,8 @@ export async function POST(request: NextRequest) {
         processedOrders: 0,
         reconciledCount: 0,
         skippedCount: 0,
+        refundHeldCount: 0,
+        refundHeldOrderIds: [],
         hadUnlinkedSales: hadUnlinkedRows,
         scannedDistinctOrders: distinctOrdersSeen,
         message,
@@ -625,6 +628,7 @@ export async function POST(request: NextRequest) {
 
     let reconciledCount = 0;
     let skippedCount = 0;
+    const refundHeldOrderIds: string[] = [];
 
     const inboundByOrderId = new Map<string, StockRow[]>();
     {
@@ -649,6 +653,7 @@ export async function POST(request: NextRequest) {
 
     for (const [amazonOrderId, txGroup] of byOrder) {
       if (amazonOrderIdsWithUnlinkedRefund.has(amazonOrderId)) {
+        refundHeldOrderIds.push(amazonOrderId);
         continue;
       }
 
@@ -808,13 +813,14 @@ export async function POST(request: NextRequest) {
       processedOrders: byOrder.size,
       reconciledCount,
       skippedCount,
+      refundHeldCount: refundHeldOrderIds.length,
+      refundHeldOrderIds,
       hadUnlinkedSales: true,
       batchOrderCount: orderIds.length,
-      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件) / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
+      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件)${refundHeldOrderIds.length > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.length}件` : ""} / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
     });
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "本消込処理に失敗しました。";
     console.error("[reconcile-sales]", e);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(formatUnknownError(e, "本消込処理に失敗しました。"), { status: 500 });
   }
 }
