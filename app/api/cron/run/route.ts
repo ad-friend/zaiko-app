@@ -499,7 +499,7 @@ export async function GET(req: NextRequest) {
         const db = await createCompareClient();
         const result = await runReflection(db, { mode: REFLECTION_MODE, guardFrom: REFLECTION_GUARD_FROM, deadline: mirrorStarted + 60000 });
         const c = result.counts;
-        summary += ` / 反映（${REFLECTION_MODE}）: 入れる ${c["入れる"] ?? 0}・同じ ${c["同じ"] ?? 0}・埋める ${c["埋める"] ?? 0}・確認が要る ${c["確認が要る"] ?? 0}・キャンセル ${c["キャンセル"] ?? 0}・保留 ${c["保留"] ?? 0}・対象外 ${c["対象外"] ?? 0}・残り ${result.remaining}・失敗 ${result.failures}`;
+        summary += ` / 反映（${REFLECTION_MODE}）: 入れる ${c["入れる"] ?? 0}・同じ ${c["同じ"] ?? 0}・埋める ${c["埋める"] ?? 0}・確認が要る ${c["確認が要る"] ?? 0}・キャンセル ${c["キャンセル"] ?? 0}・保留 ${c["保留"] ?? 0}・対象外 ${c["対象外"] ?? 0}・残り ${result.remaining}・失敗 ${result.failures}${result.failureSamples.length ? `（${result.failureSamples.join(" / ")}）` : ""}`;
       } catch { summary += " / 反映: 失敗"; }
       metrics = { ...metrics, ...r.metrics, summary };
     } else if (jobKey === "orders_recent_poll") {

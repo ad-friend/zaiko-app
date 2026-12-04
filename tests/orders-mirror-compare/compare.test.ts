@@ -95,3 +95,9 @@ test('反映の差は対象の状態と有効な行だけを比較し、既存�
  for(const status of ['canceled','returned']) assert.equal(run({orders:[order,{...order,reconciliation_status:status}],janOf:()=> 'different'}).counts['反映の行の違い：JAN'],undefined);
 });
 
+test('反映の行の違いは今の違いの一覧に入れず、別の一覧に入れる', () => {
+ const base=run(); const enriched=run({heads:[{...head,reflection_status:'影：同じ',sales_channel:'Amazon.co.jp'}],janOf:()=> 'different'});
+ assert.equal(enriched.differences.length, base.differences.length);
+ assert.deepEqual(enriched.differences.map((d:any)=>d.reasons), base.differences.map((d:any)=>d.reasons));
+ assert.equal(enriched.reflectionDifferences.length, 1); assert.deepEqual(enriched.reflectionDifferences[0].flags, ['JAN']);
+});

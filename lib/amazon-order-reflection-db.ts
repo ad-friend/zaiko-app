@@ -5,7 +5,7 @@ import { buildLocalJanLookupMaps, resolveJanFromLocalMaps } from "./amazon-order
 type DB = any;
 async function readAll(make: () => any) { const rows: any[] = []; for (let offset = 0;; offset += 100) { const { data, error } = await make().range(offset, offset + 99); if (error) throw error; rows.push(...(data ?? [])); if ((data ?? []).length < 100) return rows; } }
 export async function runReflection(db: DB, { mode, guardFrom, deadline }: { mode: "影" | "入れる"; guardFrom: string; deadline: number }) {
-  const counts: Record<string, number> = {}, salesChannels: Record<string, number> = {}; let remaining = 0, failures = 0;
+  const counts: Record<string, number> = {}, salesChannels: Record<string, number> = {}; let remaining = 0, failures = 0; const failureSamples: string[] = [];
   const { data: targets, error } = await db.rpc("amazon_order_reflection_targets", { p_limit: 200 }); if (error) throw error;
   const list = targets ?? [];
   for (let i = 0; i < list.length; i++) {
@@ -33,8 +33,8 @@ export async function runReflection(db: DB, { mode, guardFrom, deadline }: { mod
       if (existingRows.length && !head.seen_at) patch.seen_at = new Date().toISOString();
       const { error: updateError } = await db.from("amazon_order_heads").update(patch).eq("order_id", target.order_id).eq("amazon_updated_at", target.amazon_updated_at); if (updateError) throw updateError;
       counts[decision] = (counts[decision] ?? 0) + 1; const channel = String(head.sales_channel ?? "（空）"); salesChannels[channel] = (salesChannels[channel] ?? 0) + 1;
-    } catch { failures++; }
+    } catch (e: any) { failures++; if (failureSamples.length < 3) failureSamples.push(`${target.order_id}: ${String(e?.code ?? "")} ${String(e?.message ?? e)}`.slice(0, 200)); }
   }
-  return { counts, remaining, failures, salesChannels };
+  return { counts, remaining, failures, failureSamples, salesChannels };
 }
 

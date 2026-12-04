@@ -12,6 +12,7 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
   const hs = heads.filter(h => Date.parse(String(h.ordered_at ?? '')) >= start || Date.parse(String(h.amazon_updated_at ?? '')) >= start);
   const ids = new Set([...hs.map(h => h.order_id), ...orders.filter(o => Date.parse(String(o.created_at ?? '')) >= start).map(o => o.amazon_order_id)]);
   const counts: Record<string, number> = { 一致: 0, 保留中: 0, 待ち: 0, 新しい窓口だけ: 0, 今の窓口だけ: 0, 数量の違い: 0, 新品中古の違い: 0, 不明: 0, キャンセルの違い: 0, 対象外: 0, 同じ時刻で中身が違う: 0, 保留の解除: input.pendingReleased ?? 0, キャンセル: 0, 一部キャンセル: 0, 在庫不足: 0, 在庫判定できず: 0, 返品済み: 0 };
+  const reflectionDifferences: Array<{ order_id: string | number | null | undefined; flags: string[]; expected: unknown[]; current: unknown[] }> = [];
   const differences: Array<{ order_id: string | number | null | undefined; reasons: string[]; status: string | number | null; current_status: Array<string | number | null | undefined>; items: unknown[] }> = [];
   const condition = (s: string | number | null | undefined, kind: 'order' | 'stock' | 'mirror' = 'mirror') => {
     const value = typeof s === 'string' ? s : null;
@@ -88,11 +89,13 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
           if (a.map(x => condition(x.condition_id, "order")).sort().join("|") !== b.map(x => condition(x.condition_id, "order")).sort().join("|")) flags.add("新品中古");
           if (a.map(x => x.jan_code ?? "").sort().join("|") !== b.map(x => x.jan_code ?? "").sort().join("|")) flags.add("JAN");
         }
-        for (const flag of flags) add(`反映の行の違い：${flag}`);
+        // 今の「違い」の一覧・数は変えない。反映の行の違いは別の一覧と数で持つ
+        for (const flag of flags) counts[`反映の行の違い：${flag}`] = (counts[`反映の行の違い：${flag}`] ?? 0) + 1;
+        if (flags.size) reflectionDifferences.push({ order_id: id, flags: [...flags], expected, current: old });
       }
     }
     if (reasons.size) differences.push({ order_id: id, reasons: [...reasons], status: h?.order_status ?? null, current_status: old.map(x => x.reconciliation_status), items: detail });
   }
-  return { complete: true as const, t0, asOf: now, counts, differences, freshness: input.freshness ?? null };
+  return { complete: true as const, t0, asOf: now, counts, differences, reflectionDifferences, freshness: input.freshness ?? null };
 }
 
