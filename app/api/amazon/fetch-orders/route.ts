@@ -9,6 +9,7 @@ import { mergeFetchedOrders } from "@/lib/amazon-order-fetch-merge";
 import { readExistingOrderRows, formatOrderFetchError } from "@/lib/amazon-order-existing-rows";
 import { handleOrderCancellation } from "@/lib/amazon-cancellation";
 import { buildLocalJanLookupMaps, resolveJanFromLocalMaps } from "@/lib/amazon-order-local-jan";
+import { buildOrdersDateQuery } from "@/lib/amazon-orders-query";
 import { amazonOrderItemQuantity } from "@/lib/amazon-order-item-quantity";
 
 export const maxDuration = 300;
@@ -22,46 +23,6 @@ function normalizeConditionId(conditionId: string | null | undefined): "New" | "
   if (c === "11") return "New";
   if (c === "new" || c === "newitem" || c === "new_item") return "New";
   return "Used";
-}
-
-function parseDateRange(startDate: string | null, endDate: string | null): { createdAfter: string; createdBefore: string } {
-  let createdAfter: string;
-  if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())) {
-    createdAfter = `${startDate.trim()}T00:00:00Z`;
-  } else {
-    const d = new Date();
-    d.setDate(d.getDate() - 14);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    createdAfter = `${y}-${m}-${day}T00:00:00Z`;
-  }
-  // SP-APIの「2分ルール」回避: Now を直接渡さず、少し過去（5分前）を指定する（常にクランプする）
-  const safeNow = new Date();
-  safeNow.setMinutes(safeNow.getMinutes() - 5);
-  const safeBefore = safeNow.toISOString().slice(0, 19) + "Z";
-
-  let createdBeforeFromEndDate: string | null = null;
-  if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate.trim())) {
-    const endDay = new Date(endDate.trim() + "T00:00:00Z");
-    endDay.setUTCDate(endDay.getUTCDate() + 1);
-    createdBeforeFromEndDate = endDay.toISOString().slice(0, 19) + "Z";
-  }
-
-  const createdBefore =
-    createdBeforeFromEndDate && new Date(createdBeforeFromEndDate) < new Date(safeBefore)
-      ? createdBeforeFromEndDate
-      : safeBefore;
-  return { createdAfter, createdBefore };
-}
-
-function parseMinutesRange(minutesRaw: string | null): number | null {
-  const n = minutesRaw == null ? NaN : Number(String(minutesRaw).trim());
-  if (!Number.isFinite(n)) return null;
-  const m = Math.floor(n);
-  if (m < 1) return null;
-  // 極端に大きいと負荷が跳ねるので上限を設ける（毎分ジョブ向け）
-  return Math.min(m, 60 * 24);
 }
 
 function createSpClient() {
@@ -94,21 +55,10 @@ function sleep(ms: number): Promise<void> {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const startDate = searchParams.get("startDate");
-    const endDate = searchParams.get("endDate");
-    const minutes = parseMinutesRange(searchParams.get("minutes"));
-    let { createdAfter, createdBefore } = parseDateRange(startDate, endDate);
-    if (minutes != null && !startDate) {
-      const d = new Date();
-      d.setMinutes(d.getMinutes() - minutes);
-      createdAfter = d.toISOString().slice(0, 19) + "Z";
-    }
-    // 念のため逆転防止（createdBefore は Now-5分）
-    if (new Date(createdAfter) >= new Date(createdBefore)) {
-      const b = new Date(createdBefore);
-      b.setMinutes(b.getMinutes() - 1);
-      createdAfter = b.toISOString().slice(0, 19) + "Z";
-    }
+    const dateQuery = buildOrdersDateQuery(
+      searchParams.get("startDate"), searchParams.get("endDate"),
+      searchParams.get("minutes"), searchParams.get("updatedHours"), new Date()
+    );
 
     const spClient = createSpClient();
 
@@ -117,8 +67,7 @@ export async function GET(request: NextRequest) {
 
     do {
       const query: Record<string, unknown> = {
-        CreatedAfter: createdAfter,
-        CreatedBefore: createdBefore,
+        ...dateQuery,
         MarketplaceIds: [MARKETPLACE_ID_JP],
         OrderStatuses: ["Unshipped", "PartiallyShipped", "Shipped", "Canceled"],
       };

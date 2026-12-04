@@ -415,10 +415,8 @@ async function runOrdersPoll(req: NextRequest): Promise<{ fetched: number; summa
 
 async function runOrdersRecentPoll(req: NextRequest): Promise<{ fetched: number; summary: string; metrics: Record<string, unknown> }> {
   const origin = originFromRequest(req);
-  // 手動と同じYYYY-MM-DD（取得側でUTC 00:00）。48〜72時間を重ねて短期の保留解除を拾う。
-  // CreatedAfterなので、この窓より古い注文の保留解除は対象外。
-  const startDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const url = `${origin}/api/amazon/fetch-orders?startDate=${startDate}`;
+  // 更新日時で26時間。保留が長かった注文の発送・古い注文のキャンセルも拾う。
+  const url = `${origin}/api/amazon/fetch-orders?updatedHours=26`;
   const res = await fetch(url, { method: "GET", headers: internalAuthHeaders() });
   const { json, raw } = await fetchJsonAnySafe(res);
   if (!res.ok) {
@@ -431,7 +429,7 @@ async function runOrdersRecentPoll(req: NextRequest): Promise<{ fetched: number;
   return {
     fetched,
     summary,
-    metrics: { startDate, rowsUpserted: fetched, ordersFetched, message: safeString(json?.message ?? "") },
+    metrics: { updatedHours: 26, rowsUpserted: fetched, ordersFetched, message: safeString(json?.message ?? "") },
   };
 }
 
