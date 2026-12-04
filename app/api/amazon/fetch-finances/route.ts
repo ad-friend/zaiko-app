@@ -5,6 +5,7 @@
  * ページごとに upsert し、長期間取得でもタイムアウトで丸ごと失わないようにする。
  */
 import { NextRequest, NextResponse } from "next/server";
+import { formatUnknownError } from "@/lib/format-api-error";
 import {
   createAmazonFinancesSpClient,
   fetchFinancialEventsChunk,
@@ -96,8 +97,8 @@ export async function POST(request: NextRequest) {
       incomplete: hitPageLimit,
     });
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "財務データの取得・保存に失敗しました。";
     console.error("[fetch-finances]", e);
-    return NextResponse.json({ error: message }, { status: 500 });
+    // 例: { message: "失敗", code: "123", details: "詳細", hint: "対処" } → error: "失敗", code: "123"
+    return NextResponse.json(formatUnknownError(e, "財務データの取得・保存に失敗しました。"), { status: 500 });
   }
 }
