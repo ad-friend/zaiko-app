@@ -132,13 +132,38 @@ export async function GET() {
     let rows: any[] = [];
     for (let i = 0; i < selectVariants.length; i++) {
       const sel = selectVariants[i];
-      let q = supabase.from("sales_transactions").select(sel).is("stock_id", null);
-      if (sel.includes("status")) {
-        q = q.or("status.is.null,status.neq.reconciled");
+      let cursor: { posted_date: string; id: number } | null = null;
+      const pageRows: PendingFinanceDetail[] = [];
+      let res;
+      for (;;) {
+        const readPage = async () => {
+          let q = supabase.from("sales_transactions").select(sel).is("stock_id", null);
+          const statusFilter = "status.is.null,status.neq.reconciled";
+          if (cursor) {
+            const date = JSON.stringify(cursor.posted_date);
+            const after = `posted_date.lt.${date},and(posted_date.eq.${date},id.lt.${cursor.id})`;
+            // lte は索引 (posted_date, id) で読み始めの位置を決めるため（条件は or の側と同じ範囲に収まる）
+            q = q.lte("posted_date", cursor.posted_date);
+            q = q.or(sel.includes("status") ? `and(or(${statusFilter}),or(${after}))` : after);
+          } else if (sel.includes("status")) {
+            q = q.or(statusFilter);
+          }
+          return await q.order("posted_date", { ascending: false }).order("id", { ascending: false }).limit(1000);
+        };
+        res = await readPage();
+        if (res.error?.code === "57014") {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          res = await readPage();
+        }
+        if (res.error) break;
+        const page = (res.data ?? []) as unknown as PendingFinanceDetail[];
+        pageRows.push(...page);
+        if (page.length < 1000) break;
+        const lastRow = page[page.length - 1];
+        cursor = { posted_date: lastRow.posted_date, id: lastRow.id };
       }
-      const res = await q.order("posted_date", { ascending: false });
       if (!res.error) {
-        rows = res.data ?? [];
+        rows = pageRows;
         break;
       }
       const msg = String((res.error as { message?: string }).message ?? "").toLowerCase();
@@ -282,8 +307,13 @@ export async function GET() {
 
     return NextResponse.json(groups);
   } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "未処理財務データの取得に失敗しました。";
+    const rawCode = typeof e === "object" && e !== null && "code" in e ? (e as { code?: unknown }).code : null;
+    const code = typeof rawCode === "string" && /^[A-Za-z0-9]{1,10}$/.test(rawCode) ? rawCode : "不明";
+    const message = code === "57014"
+      ? "イレギュラー（返品・補填など）の読み取りが時間切れになりました（57014）。時間をおいてもう一度お試しください。"
+      : `イレギュラー（返品・補填など）の読み取りに失敗しました（${code}）。`;
     console.error("[pending-finances]", e);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: message, code }, { status: 500 });
   }
 }
+

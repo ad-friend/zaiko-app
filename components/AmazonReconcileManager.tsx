@@ -210,7 +210,8 @@ export default function AmazonReconcileManager() {
 
   // STEP 5: 未処理イレギュラー（pending finances）用のState
   const [pendingFinances, setPendingFinances] = useState<PendingFinanceGroupData[]>([]);
-  const [isLoadingPendingFinances, setIsLoadingPendingFinances] = useState(false);
+  const [isLoadingPendingFinances, setIsLoadingPendingFinances] = useState(true);
+  const [pendingFinancesError, setPendingFinancesError] = useState<string | null>(null);
   const [selectedPendingFinance, setSelectedPendingFinance] = useState<PendingFinanceGroupData | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [pageToast, setPageToast] = useState<{ message: string; variant: "success" | "error" } | null>(null);
@@ -317,6 +318,7 @@ export default function AmazonReconcileManager() {
 
   const fetchPendingFinances = useCallback(async () => {
     setIsLoadingPendingFinances(true);
+    setPendingFinancesError(null);
     try {
       const res = await fetch("/api/amazon/pending-finances");
       const { json, raw } = await readJsonAnySafe(res);
@@ -325,8 +327,8 @@ export default function AmazonReconcileManager() {
         throw new Error(msg || "未処理財務データの取得に失敗しました");
       }
       setPendingFinances(Array.isArray(json) ? (json as PendingFinanceGroupData[]) : []);
-    } catch {
-      setPendingFinances([]);
+    } catch (e) {
+      setPendingFinancesError(e instanceof Error ? e.message : "未処理財務データの取得に失敗しました");
     } finally {
       setIsLoadingPendingFinances(false);
     }
@@ -1099,6 +1101,11 @@ export default function AmazonReconcileManager() {
                 <p className="text-xs text-slate-500 mb-3">返品・補填など未処理のイレギュラーを確認します。</p>
                 {isLoadingPendingFinances ? (
                   <p className="text-xs text-slate-500 py-4 text-center">読み込み中...</p>
+                ) : pendingFinancesError ? (
+                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                    <p>読み込みに失敗しました：{pendingFinancesError}</p>
+                    <button type="button" onClick={fetchPendingFinances} className="mt-2 rounded border border-red-300 px-3 py-1 font-bold">もう一度読む</button>
+                  </div>
                 ) : pendingFinances.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/80 py-6 px-3 text-center">
                     <p className="text-xs text-slate-500">現在、未処理のイレギュラーデータはありません。</p>
