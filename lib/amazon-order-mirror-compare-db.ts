@@ -1,3 +1,5 @@
+﻿// @ts-ignore Node type stripping
+import { buildLocalJanLookupMaps, resolveJanFromLocalMaps } from "./amazon-order-local-jan.ts";
 // @ts-ignore Node の型除去試験用。
 import { compareOrderMirror } from './amazon-order-mirror-compare.ts';
 
@@ -8,7 +10,7 @@ export async function createCompareClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('照合のサーバー設定が不足しています');
   const { createClient } = await import('@supabase/supabase-js');
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15000) }) } });
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, signal: AbortSignal.timeout(15000) }) } });
 }
 const chunks = <T,>(a: T[], n: number) => { const out: T[][] = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
 function deadline(ms: number) { const end = Date.now() + ms; return () => { if (Date.now() >= end) throw new Error('時間上限'); }; }
@@ -19,19 +21,20 @@ export async function calculateCompare(db: DB, limit = 90000) {
   const check = deadline(limit);
   try {
     const initial = await state(db, 'initial'); const t0 = initial?.startedAt; if (!t0 || !Number.isFinite(Date.parse(t0))) throw new Error('開始日時がありません');
-    const heads = await all(() => db.from('amazon_order_heads').select('order_id,order_status,fulfillment_channel,ordered_at,amazon_updated_at,reflection_reason').or(`ordered_at.gte."${t0}",amazon_updated_at.gte."${t0}"`).order('order_id'), check);
+    const heads = await all(() => db.from('amazon_order_heads').select('order_id,order_status,fulfillment_channel,ordered_at,amazon_updated_at,reflection_reason,reflection_status,sales_channel').or(`ordered_at.gte."${t0}",amazon_updated_at.gte."${t0}"`).order('order_id'), check);
     const recent = await all(() => db.from('amazon_orders').select('amazon_order_id').gte('created_at', t0).order('amazon_order_id'), check);
     const ids = [...new Set([...heads.map(x => x.order_id), ...recent.map(x => x.amazon_order_id)])];
     const orders: any[] = [], stock: any[] = [], items: any[] = [];
     for (const group of chunks(ids, 100)) {
       orders.push(...await all(() => db.from('amazon_orders').select('amazon_order_id,sku,condition_id,reconciliation_status,quantity,jan_code,created_at').in('amazon_order_id', group).order('amazon_order_id').order('sku').order('id'), check));
       stock.push(...await all(() => db.from('inbound_items').select('order_id,jan_code,condition_type,parent_item_id').in('order_id', group).order('order_id').order('id'), check));
-      items.push(...await all(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity,condition_type,condition_source').in('order_id', group).order('order_id').order('order_item_id'), check));
+      items.push(...await all(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity,asin,condition_type,condition_source').in('order_id', group).order('order_id').order('order_item_id'), check));
     }
     const skus = [...new Set(orders.map(x => x.sku).filter(Boolean))]; const mappings: any[] = [];
     for (const group of chunks(skus, 100)) mappings.push(...await all(() => db.from('sku_mappings').select('sku,jan_code,quantity').eq('platform', 'Amazon').in('sku', group).order('id'), check));
+    check(); const janMaps = await buildLocalJanLookupMaps(db, items.map(x => x.asin ?? ""), items.map(x => x.sku ?? "")); check();
     const freshness = await state(db, 'w'); check();
-    return compareOrderMirror({ heads, items, orders, stock, mappings, t0, now: new Date().toISOString(), freshness });
+    return compareOrderMirror({ heads, items, orders, stock, mappings, t0, now: new Date().toISOString(), freshness, janOf: (sku, asin) => resolveJanFromLocalMaps(sku, asin, janMaps.asinToJan, janMaps.skuToJan) });
   } catch (e: any) { return { complete: false as const, reason: String(e?.message ?? '読み取りに失敗しました') }; }
 }
 export async function readDaily(db: DB, date: string) {
@@ -75,3 +78,4 @@ export async function runDailyCompareWhenReady(
 ) {
   return dailyCompletedDate === date ? run(db, date) : null;
 }
+

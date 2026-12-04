@@ -1,9 +1,11 @@
+// @ts-ignore Node type stripping
+import { makeReflectionRows } from "./amazon-order-reflection.ts";
 // @ts-ignore Node type stripping.
 import { normalizeOrderCondition, normalizeStockCondition } from "./amazon-condition-match.ts";
 
 // 注文番号と SKU を単位に比較する。
 type Row = Record<string, string | number | null | undefined>;
-export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: Row[]; stock: Row[]; mappings: Row[]; t0: string; now: string; pendingReleased?: number; freshness?: Row }) {
+export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: Row[]; stock: Row[]; mappings: Row[]; t0: string; now: string; pendingReleased?: number; freshness?: Row; janOf?: (sku: string, asin: string | null) => string | null }) {
   const { heads, items, orders, stock, mappings, t0, now } = input;
   const start = Date.parse(t0), current = Date.parse(now);
   if (!Number.isFinite(start) || !Number.isFinite(current)) throw new Error("日時が不正です");
@@ -71,6 +73,24 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
     }
     if (unknown) counts['在庫判定できず']++;
     if ([...needs].some(([key, n]) => stock.filter(x => x.order_id === id && !x.parent_item_id && `${x.jan_code}\u0000${condition(x.condition_type, 'stock')}` === key).length < n)) { counts['在庫不足']++; reasons.add('在庫不足'); }
+    if (h) {
+      const status = String(h.reflection_status ?? "");
+      if (status) counts[`反映：${status}`] = (counts[`反映：${status}`] ?? 0) + 1;
+      const channel = String(h.sales_channel ?? "（空）"); counts[`経路：${channel}`] = (counts[`経路：${channel}`] ?? 0) + 1;
+      if (old.length && input.janOf && ["UNSHIPPED", "PARTIALLY_SHIPPED", "SHIPPED"].includes(String(h.order_status)) && old.every(x => !["canceled", "returned"].includes(String(x.reconciliation_status)))) {
+        const expected = makeReflectionRows(h, lines, input.janOf);
+        const allSkus = new Set([...expected.map(x => String(x.sku)), ...old.map(x => String(x.sku))]);
+        const flags = new Set<string>();
+        for (const sku of allSkus) {
+          const a = expected.filter(x => String(x.sku) === sku), b = old.filter(x => String(x.sku) === sku);
+          if (a.length !== b.length) flags.add("行数");
+          if (a.reduce((n,x) => n + Number(x.quantity), 0) !== b.reduce((n,x) => n + Number(x.quantity), 0)) flags.add("数量");
+          if (a.map(x => condition(x.condition_id, "order")).sort().join("|") !== b.map(x => condition(x.condition_id, "order")).sort().join("|")) flags.add("新品中古");
+          if (a.map(x => x.jan_code ?? "").sort().join("|") !== b.map(x => x.jan_code ?? "").sort().join("|")) flags.add("JAN");
+        }
+        for (const flag of flags) add(`反映の行の違い：${flag}`);
+      }
+    }
     if (reasons.size) differences.push({ order_id: id, reasons: [...reasons], status: h?.order_status ?? null, current_status: old.map(x => x.reconciliation_status), items: detail });
   }
   return { complete: true as const, t0, asOf: now, counts, differences, freshness: input.freshness ?? null };

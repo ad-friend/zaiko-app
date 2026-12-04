@@ -86,3 +86,12 @@ test('キャンセルと返品済みだけの今の行は、キャンセルと�
   assert.equal(run({ heads: [{ ...old, order_status: 'CANCELLED' }], orders: [{ ...order, reconciliation_status: 'canceled' }, { ...order, reconciliation_status: 'returned' }] }).counts['キャンセルの違い'], 0);
   assert.equal(run({ heads: [old], orders: [{ ...order, reconciliation_status: 'returned' }] }).counts['キャンセルの違い'], 0);
 });
+test('反映の差は対象の状態と有効な行だけを比較し、既存の数を変えない', () => {
+ const base=run(); const enriched=run({heads:[{...head,reflection_status:'影：同じ',sales_channel:'Amazon.co.jp'}],janOf:()=> 'different'});
+ assert.equal(enriched.complete,true); for(const key of Object.keys(base.counts).filter(k => !k.startsWith("経路：") && !k.startsWith("反映："))) assert.equal(enriched.counts[key],base.counts[key],key);
+ assert.equal(enriched.counts['反映：影：同じ'],1); assert.equal(enriched.counts['経路：Amazon.co.jp'],1); assert.equal(enriched.counts['反映の行の違い：JAN'],1);
+ for(const status of ['UNSHIPPED','PARTIALLY_SHIPPED','SHIPPED']) assert.equal(run({heads:[{...head,order_status:status}],janOf:()=> 'different'}).counts['反映の行の違い：JAN'],1);
+ for(const status of ['PENDING','CANCELLED','UNFULFILLABLE']) assert.equal(run({heads:[{...head,order_status:status}],janOf:()=> 'different'}).counts['反映の行の違い：JAN'],undefined);
+ for(const status of ['canceled','returned']) assert.equal(run({orders:[order,{...order,reconciliation_status:status}],janOf:()=> 'different'}).counts['反映の行の違い：JAN'],undefined);
+});
+
