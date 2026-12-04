@@ -11,6 +11,9 @@ import {
 } from "@/lib/dashboard-aggregates";
 import type { MonthlyDashboardPayload } from "@/lib/dashboard-types";
 
+// 月と月の中の読み取りを1本ずつにしたため、24か月で約50秒かかる（12/3 本番の実測 49.8秒）
+export const maxDuration = 120;
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;

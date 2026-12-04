@@ -15,6 +15,16 @@ const REVENUE_AMOUNT_TYPES = new Set(["Charge", "Sell"]);
 /** 手数料・調整（DB上は多くがマイナス） */
 const FEE_LIKE_AMOUNT_TYPES = new Set(["Fee", "FeeAdjustment", "ChargeAdjustment"]);
 
+export class DashboardReadError extends Error {
+  readonly code: string;
+  constructor(period: DashboardPeriod, reading: string, error: { code?: string }) {
+    const code = typeof error.code === "string" && /^[A-Za-z0-9]{1,10}$/.test(error.code) ? error.code : "不明";
+    super(`${period.label}の${reading}の読み取りに失敗しました（${code}${code === "57014" ? " 時間切れ" : ""}）。時間をおいてもう一度お試しください。`, { cause: error });
+    this.name = "DashboardReadError";
+    this.code = code;
+  }
+}
+
 export function num(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -147,7 +157,7 @@ export async function aggregateInventoryAtMonthEnd(period: DashboardPeriod): Pro
       .or(INBOUND_FILTER_SALABLE_FOR_ALLOCATION)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw error;
+    if (error) throw new DashboardReadError(period, "月末の在庫", error);
     if (!data?.length) break;
     for (const row of data) {
       const settledAt = row.settled_at as string | null;
@@ -162,7 +172,8 @@ export async function aggregateInventoryAtMonthEnd(period: DashboardPeriod): Pro
   return { count, totalAmount };
 }
 
-async function collectPurchaseByCreatedAt(startIso: string, endExclusiveIso: string, byId: Map<number, number>) {
+async function collectPurchaseByCreatedAt(period: DashboardPeriod, byId: Map<number, number>) {
+  const { startIso, endExclusiveIso } = period;
   let from = 0;
   for (;;) {
     const { data, error } = await supabase
@@ -172,7 +183,7 @@ async function collectPurchaseByCreatedAt(startIso: string, endExclusiveIso: str
       .lt("created_at", endExclusiveIso)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw error;
+    if (error) throw new DashboardReadError(period, "仕入（作成日）", error);
     if (!data?.length) break;
     for (const row of data) {
       const id = Number(row.id);
@@ -184,7 +195,8 @@ async function collectPurchaseByCreatedAt(startIso: string, endExclusiveIso: str
   }
 }
 
-async function collectPurchaseByHeaderDate(dateStart: string, dateEndExclusive: string, byId: Map<number, number>) {
+async function collectPurchaseByHeaderDate(period: DashboardPeriod, byId: Map<number, number>) {
+  const { dateStart, dateEndExclusive } = period;
   let hFrom = 0;
   const headerIds: number[] = [];
   for (;;) {
@@ -195,7 +207,7 @@ async function collectPurchaseByHeaderDate(dateStart: string, dateEndExclusive: 
       .lt("purchase_date", dateEndExclusive)
       .order("id", { ascending: true })
       .range(hFrom, hFrom + PAGE - 1);
-    if (error) throw error;
+    if (error) throw new DashboardReadError(period, "仕入（仕入日）", error);
     if (!data?.length) break;
     for (const h of data) {
       const hid = Number(h.id);
@@ -214,7 +226,7 @@ async function collectPurchaseByHeaderDate(dateStart: string, dateEndExclusive: 
         .in("header_id", chunk)
         .order("id", { ascending: true })
         .range(from, from + PAGE - 1);
-      if (error) throw error;
+      if (error) throw new DashboardReadError(period, "仕入（仕入日）", error);
       if (!data?.length) break;
       for (const row of data) {
         const id = Number(row.id);
@@ -229,8 +241,8 @@ async function collectPurchaseByHeaderDate(dateStart: string, dateEndExclusive: 
 
 export async function aggregateMonthlyPurchase(period: DashboardPeriod): Promise<{ count: number; totalAmount: number }> {
   const byId = new Map<number, number>();
-  await collectPurchaseByCreatedAt(period.startIso, period.endExclusiveIso, byId);
-  await collectPurchaseByHeaderDate(period.dateStart, period.dateEndExclusive, byId);
+  await collectPurchaseByCreatedAt(period, byId);
+  await collectPurchaseByHeaderDate(period, byId);
   let totalAmount = 0;
   for (const v of byId.values()) totalAmount += v;
   return { count: byId.size, totalAmount };
@@ -249,7 +261,7 @@ export async function aggregateMonthlyLoss(period: DashboardPeriod): Promise<{ c
       .lt("registered_at", period.endExclusiveIso)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw error;
+    if (error) throw new DashboardReadError(period, "ロス", error);
     if (!data?.length) break;
     for (const row of data) {
       count += 1;
@@ -281,7 +293,7 @@ export async function fetchSettledInMonth(period: DashboardPeriod): Promise<{
       .lt("settled_at", period.endExclusiveIso)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw error;
+    if (error) throw new DashboardReadError(period, "売れた分", error);
     const rows = (data ?? []) as SettledRow[];
     if (!rows.length) break;
     for (const row of rows) {
@@ -381,11 +393,12 @@ export async function sumSalesTransactionsByPostedDate(period: DashboardPeriod):
       .select("amount, amount_type, amount_description, transaction_type")
       .gte("posted_date", period.startIso)
       .lt("posted_date", period.endExclusiveIso)
+      .order("posted_date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) {
       if (error.code === "42P01") return { salesTotal: 0, consumptionTax: 0, netDeposit: 0 };
-      throw error;
+      throw new DashboardReadError(period, "売上", error);
     }
     if (!data?.length) break;
     for (const row of data) {
@@ -401,13 +414,12 @@ export async function sumSalesTransactionsByPostedDate(period: DashboardPeriod):
 }
 
 export async function aggregateMonthlyDashboardRow(period: DashboardPeriod): Promise<MonthlyDashboardRow> {
-  const [monthlyPurchase, monthlyLoss, settled, inventoryAtMonthEnd, sales] = await Promise.all([
-    aggregateMonthlyPurchase(period),
-    aggregateMonthlyLoss(period),
-    fetchSettledInMonth(period),
-    aggregateInventoryAtMonthEnd(period),
-    sumSalesTransactionsByPostedDate(period),
-  ]);
+  // #313（2026-12-03）：同時に読むと DB の時間切れ（57014）になるため、5つを1つずつ順番に読む。計算は従来どおり。
+  const monthlyPurchase = await aggregateMonthlyPurchase(period);
+  const monthlyLoss = await aggregateMonthlyLoss(period);
+  const settled = await fetchSettledInMonth(period);
+  const inventoryAtMonthEnd = await aggregateInventoryAtMonthEnd(period);
+  const sales = await sumSalesTransactionsByPostedDate(period);
   const profit = sales.netDeposit - settled.costOfGoodsSold - monthlyLoss.totalAmount;
   return {
     period: {
@@ -430,7 +442,7 @@ export async function aggregateMonthlyDashboardRow(period: DashboardPeriod): Pro
 }
 
 /** 同時実行数を制限して複数月を集計 */
-export async function aggregateMonthlyDashboardRows(periods: DashboardPeriod[], concurrency = 4): Promise<MonthlyDashboardRow[]> {
+export async function aggregateMonthlyDashboardRows(periods: DashboardPeriod[], concurrency = 1): Promise<MonthlyDashboardRow[]> {
   const rows: MonthlyDashboardRow[] = new Array(periods.length);
   let idx = 0;
   async function worker() {
