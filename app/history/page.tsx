@@ -153,6 +153,7 @@ function formatPrintIsoDate(iso: string | null | undefined): string {
 }
 
 type EditDraft = {
+  condition_type: "new" | "used" | "";
   brand: string;
   product_name: string;
   model_number: string;
@@ -651,6 +652,7 @@ export default function HistoryPage() {
   const startIndividualEdit = (row: RecordRow) => {
     setEditingId(row.id);
     setEditDraft({
+      condition_type: row.condition_type === "new" || row.condition_type === "used" ? row.condition_type : "",
       brand: row.brand ?? "",
       product_name: row.product_name ?? "",
       model_number: row.model_number ?? "",
@@ -701,6 +703,7 @@ export default function HistoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: editingId,
+          ...(editDraft.condition_type && { condition_type: editDraft.condition_type }),
           brand: editDraft.brand,
           product_name: editDraft.product_name,
           model_number: editDraft.model_number,
@@ -712,7 +715,10 @@ export default function HistoryPage() {
           ...(editingRow?.asin != null && { asin: editingRow.asin }),
         }),
       });
-      if (!res.ok) throw new Error("更新に失敗しました");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "更新に失敗しました");
+      }
       
       setRows((prev) =>
         prev.map((r) => {
@@ -732,12 +738,13 @@ export default function HistoryPage() {
       );
       setEditingId(null);
       setEditDraft(null);
+      await reloadCurrentPage();
     } catch (e) {
       alert(e instanceof Error ? e.message : "更新に失敗しました");
     } finally {
       setSaving(false);
     }
-  }, [editingId, editDraft, rows, suppliers]);
+  }, [editingId, editDraft, rows, suppliers, reloadCurrentPage]);
 
   const startBulkEdit = async () => {
     setSaving(true);
@@ -1938,7 +1945,13 @@ export default function HistoryPage() {
                             </span>
                           </td>
                           <td className="min-w-0 px-0.5 py-2 align-middle text-slate-700">
-                            <span
+                            {isIndividualEdit && editDraft ? (
+                              <select value={editDraft.condition_type} onChange={(e) => setEditDraft((d) => d ? { ...d, condition_type: e.target.value as "new" | "used" | "" } : d)} className={inputClass}>
+                                <option value="" disabled>選択</option>
+                                <option value="new">新品</option>
+                                <option value="used">中古</option>
+                              </select>
+                            ) : <span
                               className={
                                 row.condition_type === "new"
                                   ? "font-medium text-emerald-700"
@@ -1949,7 +1962,7 @@ export default function HistoryPage() {
                               title={row.condition_type ?? undefined}
                             >
                               {statusLabel(row.condition_type) || "—"}
-                            </span>
+                            </span>}
                           </td>
                           <td className="min-w-0 px-1 py-2 align-middle font-medium text-slate-900">
                             {isEditMode ? (

@@ -84,6 +84,39 @@ export async function GET() {
 }
 
 // 個別・一括更新用 PATCH（在庫一覧の編集保存）
+// 状態の判定と記録文は副作用を持たせない。
+type StockConditionRow = {
+  condition_type: string | null; order_id: string | null; settled_at: string | null; exit_type: string | null;
+  parent_item_id: number | null; stock_status: string | null; item_kind: string | null;
+};
+
+function conditionChangeDecision(row: StockConditionRow, next: unknown) {
+  if (next !== "new" && next !== "used") return "invalid";
+  if (row.condition_type === next) return "same";
+  if ((row.order_id !== null && row.order_id !== "") || row.settled_at !== null ||
+      row.exit_type !== null || row.parent_item_id !== null ||
+      (row.stock_status !== null && row.stock_status !== "available") || row.item_kind === "part") return "blocked";
+  return "change";
+}
+
+function conditionChangeMemo(previous: string, next: string, date: string) {
+  const label = (value: string) => value === "new" ? "新品" : value === "used" ? "中古" : value;
+  return `${date} ${label(previous)}→${label(next)}（在庫一覧で変更）`;
+}
+
+async function appendConditionMemo(id: number, message: string) {
+  for (const column of ["internal_note", "admin_memo"]) {
+    try {
+      const result = await supabase.from("inbound_items").select(`id, ${column}`).eq("id", id).maybeSingle();
+      if (result.error || !result.data) continue;
+      const previous = String((result.data as unknown as Record<string, unknown>)[column] ?? "").trim();
+      const updated = await supabase.from("inbound_items").update({ [column]: [previous, message].filter(Boolean).join("\n") }).eq("id", id);
+      if (!updated.error) return;
+    } catch { /* 次の記録先を試す */ }
+  }
+  console.log(message, { inboundId: id });
+}
+
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
@@ -221,6 +254,9 @@ export async function PATCH(request: NextRequest) {
     // 個別更新
     const id = Number(body.id);
     if (!id) return NextResponse.json({ error: "idが必要です" }, { status: 400 });
+    if (body.condition_type !== undefined && body.condition_type !== "new" && body.condition_type !== "used") {
+      return NextResponse.json({ error: "新品／中古の値が不正です" }, { status: 400 });
+    }
     const update: Record<string, unknown> = {};
     if (body.brand !== undefined) update.brand = body.brand;
     if (body.product_name !== undefined) update.product_name = body.product_name;
@@ -246,6 +282,31 @@ export async function PATCH(request: NextRequest) {
             await supabase.from("inbound_headers").update(headerUpdate).eq("id", currentItem.header_id);
             }
         }
+    }
+    if (body.condition_type !== undefined) {
+      const { data: current, error } = await supabase.from("inbound_items")
+        .select("condition_type, order_id, settled_at, exit_type, parent_item_id, stock_status, item_kind")
+        .eq("id", id).maybeSingle();
+      if (error) throw error;
+      const blocked = "売れた・引当済み・出庫済みなどの在庫なので、新品／中古は変えられません";
+      if (!current) return NextResponse.json({ error: blocked }, { status: 409 });
+      const decision = conditionChangeDecision(current, body.condition_type);
+      if (decision === "blocked") return NextResponse.json({ error: blocked }, { status: 409 });
+      if (decision === "change") {
+        // 更新時にも条件を確認する：読んだ時の値（売れていない・引当なし）から変わっていない行だけを書き換える。
+        // 7:00 の引当などで order_id が入った直後なら0行になり、変えない。
+        let query = supabase.from("inbound_items").update({ condition_type: body.condition_type })
+          .eq("id", id).is("settled_at", null).is("exit_type", null).is("parent_item_id", null);
+        for (const column of ["condition_type", "order_id", "stock_status", "item_kind"] as const) {
+          const value = (current as StockConditionRow)[column];
+          query = value === null ? query.is(column, null) : query.eq(column, value);
+        }
+        const { data: changed, error: updateError } = await query.select("id");
+        if (updateError) throw updateError;
+        if (!changed?.length) return NextResponse.json({ error: blocked }, { status: 409 });
+        const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        await appendConditionMemo(id, conditionChangeMemo(current.condition_type ?? "未設定", body.condition_type, date));
+      }
     }
     return NextResponse.json({ ok: true });
   } catch (e: any) {
