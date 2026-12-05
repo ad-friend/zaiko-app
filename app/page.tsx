@@ -222,6 +222,30 @@ export default function InboundPage() {
   // 相談-13：入庫待ちから呼び出した伝票（null＝今までどおりの手入力）
   const [pending, setPending] = useState<{ id: string; orderNumber: string | null; label: string; blockers: string[]; notes: string[] } | null>(null);
   const [pendingReloadKey, setPendingReloadKey] = useState(0);
+  const [pendingDocuments, setPendingDocuments] = useState<{ name: string; url: string }[] | null>(null);
+  const [documentError, setDocumentError] = useState(false);
+  useEffect(() => {
+    setPendingDocuments(null); setDocumentError(false);
+    if (!pending?.id) return;
+    let active = true;
+    fetch(`/api/inbound-pending/${pending.id}/documents`).then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(data => { if (active) setPendingDocuments(data.documents); })
+      .catch(() => { if (active) setDocumentError(true); });
+    return () => { active = false; };
+  }, [pending?.id]);
+  async function openPendingDocument(name: string) {
+    if (!pending) return;
+    const tab = window.open("", "_blank");
+    try {
+      const response = await fetch(`/api/inbound-pending/${pending.id}/documents`);
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      const url = data.documents.find((d: { name: string }) => d.name === name)?.url;
+      if (!url || !tab) throw new Error();
+      tab.location.href = url;
+    } catch { tab?.close(); alert("書類を開けませんでした。もう一度お試しください"); }
+  }
+
 
   const clearPending = useCallback(() => setPending(null), []);
 
@@ -935,6 +959,7 @@ export default function InboundPage() {
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-800">入庫待ちから呼び出し中</div>
                       <div className="text-xs text-slate-600 truncate">書類：{pending.label}</div>
+                      {documentError ? <div className="text-xs text-red-600">書類を読み込めませんでした</div> : pendingDocuments === null ? <div className="text-xs">書類を確認中</div> : pendingDocuments.length === 0 ? <div className="text-xs">書類はまだ届いていません（次の回に送ります）</div> : pendingDocuments.map((d, i) => <button key={d.name} type="button" className="mr-2 text-sm text-blue-700 underline" onClick={() => void openPendingDocument(d.name)}>書類を見る{pendingDocuments.length > 1 ? ` ${i + 1}` : ""}</button>)}
                       {pending.orderNumber && <div className="text-xs text-slate-600">注文番号：{pending.orderNumber}</div>}
                     </div>
                     <button

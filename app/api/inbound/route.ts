@@ -1,3 +1,4 @@
+import { removePendingDocuments } from "@/lib/inbound-pending-documents";
 /** 入庫管理ページ（JAN主軸：入庫時にJAN→ASINをCatalog APIで取得して保存） */
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
@@ -143,6 +144,7 @@ async function registerFromPending(pendingId: string, header: Body["header"], it
     console.error("入庫待ちからの登録に失敗:", error.message);
     return NextResponse.json({ success: false, error: error.message }, { status: 400 });
   }
+  try { await removePendingDocuments(createInboundPendingClient(), pendingId); } catch (e) { console.error("書類の削除に失敗", e); }
   return NextResponse.json({ success: true, id: Number(data) });
 }
 

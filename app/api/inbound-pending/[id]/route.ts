@@ -1,3 +1,4 @@
+import { removePendingDocuments } from "@/lib/inbound-pending-documents";
 /**
  * 相談-13：入庫待ち1件
  * GET   … 入庫画面に呼び出す（登録済みなら registered を返し、画面には入れない）
@@ -88,6 +89,7 @@ export async function DELETE(_req: NextRequest, context: Context) {
       if (left) return NextResponse.json({ error: "登録済みの伝票は消せません" }, { status: 409 });
       return NextResponse.json({ error: "入庫待ちが見つかりません" }, { status: 404 });
     }
+    try { await removePendingDocuments(db, id); } catch (e) { console.error("書類の削除に失敗", e); }
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "消せませんでした" }, { status: 500 });
