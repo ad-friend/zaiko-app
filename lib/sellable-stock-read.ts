@@ -1,4 +1,4 @@
-﻿export type KanriFbaResult =
+export type KanriFbaResult =
   | { ok: true; data: unknown }
   | { ok: false; reason: string };
 
@@ -61,7 +61,10 @@ export async function readSellableStockRows(db: SupabaseClient) {
   const initialValue = initial[0]?.value as unknown;
   if (!initialValue || typeof initialValue !== "object" || !("startedAt" in initialValue) || !initialValue.startedAt) throw new Error("注文の写しの開始情報がありません");
   const w = await all(() => db.from("amazon_order_mirror_state").select("value").eq("key", "w"));
-  const jobs = await all(() => db.from("cron_jobs").select("finished_at").eq("job_key", "orders_mirror_poll").eq("status", "success").order("finished_at", { ascending: false }));
+  // 一番新しい成功の1件だけ読む（5分ごとの記録を全部読まない。00 の直し）
+  const latest = await db.from("cron_jobs").select("finished_at").eq("job_key", "orders_mirror_poll").eq("status", "success").order("finished_at", { ascending: false }).limit(1);
+  if (latest.error) throw latest.error;
+  const jobs = (latest.data ?? []) as Row[];
   const heads = await all(() => db.from("amazon_order_heads").select("order_id,order_status,reflection_reason").order("order_id"));
   const ids = [...new Set(heads.map(x => String(x.order_id ?? "")).filter(Boolean))];
   const items: Row[] = [], orderRows: Row[] = [];
@@ -115,7 +118,7 @@ export async function buildSellableStock(options: { db: SupabaseClient; fetch?: 
       if (!stocks.some(x => x.jan_code === warning.jan_code && x.condition === condition)) stocks.push({ jan_code: warning.jan_code, condition, selling: 0, inspecting: 0 });
     }
     const result = calculateSellableStock({ stocks, orders: orders.lines, fba: value, mirror: data.mirror, now: options.now ?? new Date().toISOString(), sku_master: data.skuMaster });
-    return { ok: true as const, ...applyOrderWarnings(result, orders) };
+    return { ok: true as const, ...applyOrderWarnings(result, orders), fba_reason: fba.ok ? null : fba.reason };
   } catch {
     return { ok: false as const, reason: "DB の読み取りに失敗しました" };
   }
