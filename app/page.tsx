@@ -35,6 +35,15 @@ type ProductRow = {
   priceNote?: string | null;
 };
 
+// 中古の店のカナで部分一致する。
+const USED_SHOPS = ["ハードオフ", "ブックオフ", "ヤフオク", "オフハウス", "ホビーオフ", "ピックアップ"];
+
+function usedShopNewRows(supplierKana: string, rows: ProductRow[]): ProductRow[] {
+  return USED_SHOPS.some((shop) => supplierKana.includes(shop))
+    ? rows.filter((row) => row.condition === "new")
+    : [];
+}
+
 const BAG_RUN_KEY = "inbound-bag-run-v1";
 // 2026-11-29 社長：福袋は社内ボードの書類チェックから写真を送る形に一本化。入庫画面の福袋の欄は出さない（戻すときは true）
 const SHOW_BAG_PANEL = false;
@@ -771,7 +780,11 @@ export default function InboundPage() {
     const confirmText = pending && pending.blockers.length > 0
         ? `次の点を確かめましたか？\n・${pending.blockers.join("\n・")}\n\n入力内容をデータベースに保存しますか？`
         : "入力内容をデータベースに保存しますか？";
-    if (!confirm(confirmText)) return;
+    const newRows = usedShopNewRows(supplier, rows);
+    const newRowsWarning = newRows.length > 0
+      ? `中古の店からの入庫に新品があります。確認してください。\n${newRows.slice(0, 10).map((row) => `・${row.productName}：${row.quantity}個`).join("\n")}${newRows.length > 10 ? `\nほか${newRows.length - 10}件` : ""}\n\n`
+      : "";
+    if (!confirm(newRowsWarning + confirmText)) return;
 
     setIsSubmitting(true);
     try {
