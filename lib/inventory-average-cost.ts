@@ -57,7 +57,7 @@ export function calculateAverageCosts(roots: CostRow[], descendants: CostRow[]) 
 
 const columns = "id,jan_code,condition_type,effective_unit_price,order_id,settled_at,exit_type,stock_status,parent_item_id,item_kind";
 
-export async function readCosts(client: SupabaseClient) {
+export async function readInventoryCostRows(client: SupabaseClient) {
   async function pages(parts: boolean) {
     const rows: CostRow[] = [];
     let lastId = 0;
@@ -76,6 +76,11 @@ export async function readCosts(client: SupabaseClient) {
   }
   const roots = await pages(false);
   const descendants = await pages(true);
+  return { roots, descendants };
+}
+
+export async function readCosts(client: SupabaseClient) {
+  const { roots, descendants } = await readInventoryCostRows(client);
   return { ...calculateAverageCosts(roots, descendants), calculated_at: new Date().toISOString() };
 }
 
