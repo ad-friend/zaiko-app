@@ -1,4 +1,4 @@
-﻿import { resolveOrderJan, type Condition, type Mapping, type OrderLine, type SkuMapping } from "./sellable-stock";
+import { resolveOrderJan, type Condition, type Mapping, type OrderLine, type SkuMapping } from "./sellable-stock";
 import { normalizeOrderCondition, normalizeStockCondition } from "./amazon-condition-match";
 
 type Row = Record<string, string | number | null | undefined>;
@@ -29,7 +29,8 @@ export function buildOrderLines(input: Input): { lines: OrderLine[]; unresolved:
     for (const [sku, items] of groups) {
       const existing = input.orders.filter(x => String(x.amazon_order_id ?? "") === id && String(x.sku ?? "") === sku);
       const qty = (rows: Row[]) => rows.reduce((n, x) => n + Number(x.quantity ?? 0), 0);
-      const needed = Math.max(0, qty(items) - qty(existing.filter(x => x.reconciliation_status === "returned")) - qty(existing.filter(x => x.reconciliation_status !== "returned" && x.reconciliation_status !== "canceled")));
+      // 写しにある注文の必要数は「写しの数 − 返品済み」。今の行（未処理・消込済み）は引かず、付いた在庫だけを段1で引く（設計11の3）。
+      const needed = Math.max(0, qty(items) - qty(existing.filter(x => x.reconciliation_status === "returned")));
       const item = items[0], asin = value(item.asin), condition: Condition | null = item.condition_type === "新品" ? "new" : item.condition_type === "中古" ? "used" : null;
       const parts = (condition ? [condition] : ["new", "used"] as Condition[]).flatMap(c => resolveOrderJan(sku, asin, c, input.skuMaster, input.mappings));
       if (!parts.length) { if (needed > 0 || head.reflection_reason === "同じ時刻で中身が違う") missing(id, value(item.sku), asin); continue; }
