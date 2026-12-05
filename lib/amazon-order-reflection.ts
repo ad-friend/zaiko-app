@@ -6,7 +6,7 @@ export function makeReflectionRows(head: Row, items: Row[], janOf: (sku: string,
 }
 export function planReflection({ head, items, existingRows, guardFrom, janOf }: { head: Row; items: Row[]; existingRows: Row[]; guardFrom: string; janOf: (sku: string, asin: string | null) => string | null }) {
   const result = (decision: string, rows: Row[] = [], fills: Row[] = [], reason = "") => ({ decision, rows, fills, reason });
-  if (head.order_status === "UNFULFILLABLE" || head.sales_channel !== "Amazon.co.jp") return result("対象外");
+  if (head.order_status === "UNFULFILLABLE" || head.sales_channel !== "AMAZON") return result("対象外");
   if (["PENDING", "PENDING_AVAILABILITY"].includes(head.order_status)) return result("保留");
   if (head.order_status === "CANCELLED") {
     if (!existingRows.length) return result("何もしない");

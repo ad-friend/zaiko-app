@@ -5,7 +5,7 @@ import { runReflection } from '../../lib/amazon-order-reflection-db.ts';
 import { readFileSync } from 'node:fs';
 const stamp = '2026-12-04T00:00:00Z';
 function fake() {
- const head:any = {order_id:'o',order_status:'UNSHIPPED',sales_channel:'Amazon.co.jp',ordered_at:stamp,amazon_updated_at:stamp,seen_at:null};
+ const head:any = {order_id:'o',order_status:'UNSHIPPED',sales_channel:'AMAZON',ordered_at:stamp,amazon_updated_at:stamp,seen_at:null};
  const items = [{order_id:'o',order_item_id:'a',sku:'s',quantity:1,condition_type:'新品',asin:null}];
  const rows:any[] = []; const calls:any[] = []; let failHead = false, extra = false, change = false;
  const db:any = { head, items, rows, calls, set failHead(v:boolean) {failHead=v}, set extra(v:boolean) {extra=v}, set change(v:boolean) {change=v}, async rpc(){return {data:[{order_id:'o',amazon_updated_at:stamp}],error:null}}, from(table:string) {
