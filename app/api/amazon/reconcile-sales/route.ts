@@ -340,6 +340,7 @@ async function upsertSalesTxStockUnitCost(
  */
 async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
   orderIds: string[];
+  refundHeldOrderIds: string[];
   hadUnlinkedRows: boolean;
   distinctOrdersSeen: number;
 }> {
@@ -348,6 +349,7 @@ async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
   const INBOUND_CHECK_CHUNK = 80;
 
   const eligible: string[] = [];
+  const refundHeld = new Set<string>();
   const globalSeenOid = new Set<string>();
   let hadUnlinkedRows = false;
   /** まだ inbound 照会していない候補（posted_date 初出順） */
@@ -357,10 +359,13 @@ async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
     while (pendingCandidates.length > 0 && eligible.length < batchSizeOrders) {
       const take = pendingCandidates.splice(0, INBOUND_CHECK_CHUNK);
       const withInbound = await filterOrderIdsHavingInboundItems(take);
-      const has = new Set(withInbound);
-      for (const oid of take) {
-        if (eligible.length >= batchSizeOrders) break;
-        if (has.has(oid)) eligible.push(oid);
+      const rows = await fetchUnlinkedSalesTxRowsForOrderIds(withInbound);
+      const heldInChunk = new Set(
+        rows.filter(isRefundLikeRow).map((r) => String(r.amazon_order_id ?? "").trim()).filter(Boolean)
+      );
+      for (const oid of withInbound) {
+        if (heldInChunk.has(oid)) refundHeld.add(oid);
+        else if (eligible.length < batchSizeOrders) eligible.push(oid);
       }
     }
   }
@@ -413,6 +418,7 @@ async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
         pendingCandidates.length = 0;
         return {
           orderIds: eligible.slice(0, batchSizeOrders),
+          refundHeldOrderIds: [...refundHeld],
           hadUnlinkedRows,
           distinctOrdersSeen: globalSeenOid.size,
         };
@@ -424,6 +430,7 @@ async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
       pendingCandidates.length = 0;
       return {
         orderIds: eligible.slice(0, batchSizeOrders),
+        refundHeldOrderIds: [...refundHeld],
         hadUnlinkedRows,
         distinctOrdersSeen: globalSeenOid.size,
       };
@@ -435,6 +442,7 @@ async function fetchEligibleOrderIdsForBatch(batchSizeOrders: number): Promise<{
 
   return {
     orderIds: eligible.slice(0, batchSizeOrders),
+    refundHeldOrderIds: [...refundHeld],
     hadUnlinkedRows,
     distinctOrdersSeen: globalSeenOid.size,
   };
@@ -488,12 +496,14 @@ export async function POST(request: NextRequest) {
   try {
     await request.json().catch(() => ({}));
 
-    const { orderIds, hadUnlinkedRows, distinctOrdersSeen } = await fetchEligibleOrderIdsForBatch(
+    const { orderIds, refundHeldOrderIds: scannedRefundHeldOrderIds, hadUnlinkedRows, distinctOrdersSeen } = await fetchEligibleOrderIdsForBatch(
       RECONCILE_SALES_BATCH_ORDERS
     );
     if (!orderIds.length) {
       let message: string;
-      if (!hadUnlinkedRows) {
+      if (scannedRefundHeldOrderIds.length > 0) {
+        message = `本消込できる注文はありません。返金の手動待ち ${scannedRefundHeldOrderIds.length}件（返金を手動で処理してください）`;
+      } else if (!hadUnlinkedRows) {
         message = "本消込対象の売上明細がありません。";
       } else if (distinctOrdersSeen > 0) {
         message =
@@ -506,8 +516,8 @@ export async function POST(request: NextRequest) {
         processedOrders: 0,
         reconciledCount: 0,
         skippedCount: 0,
-        refundHeldCount: 0,
-        refundHeldOrderIds: [],
+        refundHeldCount: scannedRefundHeldOrderIds.length,
+        refundHeldOrderIds: scannedRefundHeldOrderIds,
         hadUnlinkedSales: hadUnlinkedRows,
         scannedDistinctOrders: distinctOrdersSeen,
         message,
@@ -628,7 +638,7 @@ export async function POST(request: NextRequest) {
 
     let reconciledCount = 0;
     let skippedCount = 0;
-    const refundHeldOrderIds: string[] = [];
+    const refundHeldOrderIds = new Set(scannedRefundHeldOrderIds);
 
     const inboundByOrderId = new Map<string, StockRow[]>();
     {
@@ -653,7 +663,7 @@ export async function POST(request: NextRequest) {
 
     for (const [amazonOrderId, txGroup] of byOrder) {
       if (amazonOrderIdsWithUnlinkedRefund.has(amazonOrderId)) {
-        refundHeldOrderIds.push(amazonOrderId);
+        refundHeldOrderIds.add(amazonOrderId);
         continue;
       }
 
@@ -813,11 +823,11 @@ export async function POST(request: NextRequest) {
       processedOrders: byOrder.size,
       reconciledCount,
       skippedCount,
-      refundHeldCount: refundHeldOrderIds.length,
-      refundHeldOrderIds,
+      refundHeldCount: refundHeldOrderIds.size,
+      refundHeldOrderIds: [...refundHeldOrderIds],
       hadUnlinkedSales: true,
       batchOrderCount: orderIds.length,
-      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件)${refundHeldOrderIds.length > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.length}件` : ""} / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
+      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件)${refundHeldOrderIds.size > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.size}件` : ""} / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
     });
   } catch (e: unknown) {
     console.error("[reconcile-sales]", e);
