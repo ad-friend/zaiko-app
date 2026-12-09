@@ -1,4 +1,4 @@
-﻿/** 厳密な暦日と JST の半開区間を検証する。 */
+/** 厳密な暦日と JST の半開区間を検証する。 */
 export function parseAmazonSalesRange(from: string | null, to: string | null) {
   function date(value: string | null): number | null {
     if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;

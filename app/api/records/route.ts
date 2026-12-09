@@ -1,4 +1,4 @@
-﻿/** 在庫一覧 */
+/** 在庫一覧 */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { buildAssemblySummariesForIds } from "@/lib/inventory-assembly";
@@ -75,7 +75,7 @@ const SELECT_WITH_REGISTERED = `
   )
 `;
 
-const LIST_MAX_ROWS = 50000;
+export const LIST_MAX_ROWS = 50000;
 const DEFAULT_PAGE_SIZE = 200;
 const MAX_PAGE_SIZE = 500;
 /** 仕入先解決→header_id.in の上限（URL・PostgREST 負荷対策） */
@@ -465,4 +465,3 @@ export async function DELETE(request: NextRequest) {
 
   return NextResponse.json({ ok: true, deleted, requested: ids.length });
 }
-

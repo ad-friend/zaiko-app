@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Amazon 日付範囲別レポートのトランザクション CSV/TSV を sales_transactions に取り込む。
  * - フロントで PapaParse 済みの行オブジェクトを最大50件ずつ JSON POST する（タイムアウト回避）
  * - 1 CSV 行を金額列ごとに縦持ち（Finances API 相当: transaction_type=Order, amount_type=Charge/Fee）
@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
   buildAmazonSalesCsvImportFromBody,
+  MAX_ROWS_PER_REQUEST,
   type AmazonSalesCsvUpsertRow,
 } from "@/lib/amazon-sales-import-engine";
 import {
@@ -19,7 +20,7 @@ import {
 /** Vercel Hobby の上限。Pro では 300 などに変更可能 */
 export const maxDuration = 60;
 
-
+export { MAX_ROWS_PER_REQUEST };
 
 const UPSERT_CHUNK = 200;
 
@@ -164,5 +165,3 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
-
-

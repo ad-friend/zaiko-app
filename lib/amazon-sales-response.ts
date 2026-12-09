@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { isReadonlyApiRequest } from "./readonly-api-auth";
 import { parseAmazonSalesRange } from "./amazon-sales-range";
 import { AmazonSalesRangeTooLargeError, readAmazonSales } from "./amazon-sales";

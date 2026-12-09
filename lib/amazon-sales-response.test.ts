@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { test } from "node:test";
 import { amazonSalesResponse } from "./amazon-sales-response";
 import { AmazonSalesRangeTooLargeError } from "./amazon-sales";

@@ -1,4 +1,4 @@
-﻿import { strict as assert } from 'node:assert';
+import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 // @ts-expect-error Node type stripping

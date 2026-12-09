@@ -1,4 +1,4 @@
-﻿import { amazonSalesResponse } from "@/lib/amazon-sales-response";
+import { amazonSalesResponse } from "@/lib/amazon-sales-response";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;

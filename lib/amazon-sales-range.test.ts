@@ -1,4 +1,4 @@
-﻿import { strict as assert } from "node:assert";
+import { strict as assert } from "node:assert";
 import { test } from "node:test";
 // @ts-expect-error Node type stripping
 import { parseAmazonSalesRange } from "./amazon-sales-range.ts";
