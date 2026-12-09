@@ -1349,11 +1349,11 @@ export default function InboundPage() {
                   <table className="w-full table-fixed text-sm text-left">
                     <thead className="bg-slate-50/80 border-b border-slate-200 text-xs uppercase text-slate-500 font-semibold tracking-wider">
                       <tr>
-                        <th className="px-3 py-3 w-[25%]">{inboundMode === "part" ? "コード / 状態" : "JAN / 状態"}</th>
-                        <th className="px-3 py-3 min-w-0 w-[30%]">商品情報</th>
-                        <th className="px-3 py-3 w-[20%] text-right">数量 / 基準価格</th>
-                        <th className="px-3 py-3 w-[20%] text-right">実質単価 / 按分</th>
-                        <th className="px-3 py-3 w-[5%]"></th>
+                        <th className="px-3 py-3 w-[22%]">{inboundMode === "part" ? "コード / 状態" : "JAN / 状態"}</th>
+                        <th className="px-3 py-3 min-w-0 w-[27%]">商品情報</th>
+                        <th className="px-3 py-3 w-[18%] text-right">数量 / 基準価格</th>
+                        <th className="px-3 py-3 w-[18%] text-right">実質単価 / 按分</th>
+                        <th className="px-3 py-3 w-[15%]"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 bg-white">
@@ -1510,16 +1510,19 @@ export default function InboundPage() {
                               </div>
                             </td>
 
-                            <td className="px-3 py-3 align-top pt-2 text-right">
+                            <td className="px-3 py-3 align-top pt-2">
+                              <div className="flex flex-col items-end gap-2">
                               {!bagRun && row.basePrice > 0 && row.quantity > 0 && (
                                 <button type="button" onClick={() => handleMoveRowToShipping(row)} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-100">送料にする</button>
                               )}
                               <button
                                 onClick={() => removeRow(row.id)}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
+                                title="この行を消す"
                               >
                                 <TrashIcon className="h-4 w-4" />
                               </button>
+                              </div>
                             </td>
                           </tr>
                         );
