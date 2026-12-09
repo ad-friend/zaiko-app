@@ -4,7 +4,7 @@ import { parseAmazonSalesRange } from './amazon-sales-range';
 export class AmazonSalesRangeTooLargeError extends Error {
   constructor() { super('読み取り行数の上限を超えました。範囲を狭めてください。'); this.name = 'AmazonSalesRangeTooLargeError'; }
 }
-const PAGE = 1000, LIMIT = 200000, BATCH = 100;
+const PAGE = 1000, LIMIT = 200000, BATCH = 100, PARALLEL = 8;
 type Row = Record<string, unknown>;
 const number = (v: unknown): number | null => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const day = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v) + 9 * 3600000).toISOString().slice(0, 10) : null;
@@ -28,19 +28,20 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   }
   const heads = await pages(() => db.from('amazon_order_heads').select('order_id,ordered_at,order_status').gte('ordered_at', range.startIso).lt('ordered_at', range.endIso).order('order_id'));
   const ids = [...new Set(heads.map(h => key(h.order_id)).filter(Boolean))];
-  const items: Row[] = [], txs: Row[] = [];
-  for (let i = 0; i < ids.length; i += BATCH) {
-    const batch = ids.slice(i, i + BATCH);
-    items.push(...await pages(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity').in('order_id', batch).order('order_id').order('order_item_id')));
-    txs.push(...await pages(() => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id').in('amazon_order_id', batch).order('id')));
+  const batches = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += BATCH) out.push(list.slice(i, i + BATCH)); return out; };
+  // 100 件ずつの読み取りを PARALLEL 本ずつ並べて読む（順番に読むと 1 か月 1,000 件で時間切れになる）
+  async function eachBatch(list: string[], read: (batch: string[]) => Promise<Row[]>): Promise<Row[]> {
+    const groups = batches(list), out: Row[][] = new Array(groups.length); let next = 0;
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, groups.length) }, async () => { while (next < groups.length) { const i = next++; out[i] = await read(groups[i]); } }));
+    return out.flat();
   }
-  const posted = await pages(() => db.from('sales_transactions').select('id,amazon_order_id').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id'));
+  const [items, txs, posted] = await Promise.all([
+    eachBatch(ids, batch => pages(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity').in('order_id', batch).order('order_id').order('order_item_id'))),
+    eachBatch(ids, batch => pages(() => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id').in('amazon_order_id', batch).order('id'))),
+    pages(() => db.from('sales_transactions').select('id,amazon_order_id').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id')),
+  ]);
   const stockIds = [...new Set(txs.map(t => key(t.stock_id)).filter(Boolean))];
-  const stocks: Row[] = [];
-  for (let i = 0; i < stockIds.length; i += BATCH) {
-    const batch = stockIds.slice(i, i + BATCH);
-    stocks.push(...await pages(() => db.from('inbound_items').select('id,order_id,effective_unit_price').in('id', batch).order('id')));
-  }
+  const stocks = await eachBatch(stockIds, batch => pages(() => db.from('inbound_items').select('id,order_id,effective_unit_price').in('id', batch).order('id')));
   const byOrder = new Map(heads.map(h => [key(h.order_id), h]));
   const stock = new Map(stocks.map(s => [key(s.id), s]));
   const itemKey = (o: unknown, s: unknown) => JSON.stringify([key(o), key(s)]);

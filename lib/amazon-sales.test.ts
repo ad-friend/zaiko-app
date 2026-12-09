@@ -38,3 +38,9 @@ test('ページ途中の失敗と上限超え', async () => {
  await assert.rejects(readAmazonSales(client({amazon_order_heads: many}, true), '2024-01-02', '2024-01-03'), /読み取りに失敗/);
  await assert.rejects(readAmazonSales(client({amazon_order_heads: many}), '2024-01-02', '2024-01-03'), AmazonSalesRangeTooLargeError);
 });
+test('100 件を超える注文を並べて読んでも、全部の明細・取引・原価を数える', async () => {
+ const n = 950, heads = [], items = [], txs = [], stocks = [];
+ for (let i = 0; i < n; i++) { const id = 'O' + i; heads.push({ order_id: id, ordered_at: '2024-01-02T01:00:00Z' }); items.push({ order_id: id, order_item_id: '1', sku: 'S' + i, quantity: 1 }); txs.push({ id: i + 1, amazon_order_id: id, sku: 'S' + i, stock_id: 1000 + i, amount: 100, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T02:00:00Z' }); stocks.push({ id: 1000 + i, order_id: id, effective_unit_price: 40 }); }
+ const r = await readAmazonSales(client({ amazon_order_heads: heads, amazon_order_head_items: items, sales_transactions: txs, inbound_items: stocks }), '2024-01-02', '2024-01-03');
+ const d = r.days[0]; assert.equal(d.orders, n); assert.equal(d.units, n); assert.equal(d.sales, 100 * n); assert.equal(d.cost, 40 * n); assert.equal(d.unlinkedCostItems, 0); assert.equal(r.coverage.linkedOrders, n);
+});
