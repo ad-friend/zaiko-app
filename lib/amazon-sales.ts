@@ -32,7 +32,7 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   for (let i = 0; i < ids.length; i += BATCH) {
     const batch = ids.slice(i, i + BATCH);
     items.push(...await pages(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity').in('order_id', batch).order('order_id').order('order_item_id')));
-    txs.push(...await pages(() => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,transaction_type,stock_id').in('amazon_order_id', batch).order('id')));
+    txs.push(...await pages(() => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id').in('amazon_order_id', batch).order('id')));
   }
   const posted = await pages(() => db.from('sales_transactions').select('id,amazon_order_id').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id'));
   const stockIds = [...new Set(txs.map(t => key(t.stock_id)).filter(Boolean))];
@@ -54,9 +54,9 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
       costStocks.get(k)!.add(key(s.id));
     }
   }
-  type Bucket = { date: string; orders: number; cancellations: number; units: number | null; sales: number | null; amounts: Record<string, number>; refunds: number | null; adjustments: number | null; cost: number | null; unlinkedCostItems: number; complete: { units: boolean; sales: boolean; cost: boolean } };
+  type Bucket = { date: string; orders: number; cancellations: number; units: number | null; sales: number | null; amounts: Array<{ transaction_type: string | null; amount_type: string | null; amount_description: string | null; amount: number }>; refunds: number | null; adjustments: number | null; cost: number | null; unlinkedCostItems: number; complete: { units: boolean; sales: boolean; cost: boolean } };
   const buckets = new Map<string, Bucket>();
-  function bucket(d: string) { let b = buckets.get(d); if (!b) { b = { date: d, orders: 0, cancellations: 0, units: null, sales: null, amounts: {}, refunds: null, adjustments: null, cost: null, unlinkedCostItems: 0, complete: { units: true, sales: true, cost: true } }; buckets.set(d, b); } return b; }
+  function bucket(d: string) { let b = buckets.get(d); if (!b) { b = { date: d, orders: 0, cancellations: 0, units: null, sales: null, amounts: [], refunds: null, adjustments: null, cost: null, unlinkedCostItems: 0, complete: { units: true, sales: true, cost: true } }; buckets.set(d, b); } return b; }
   for (const h of heads) { const d = day(h.ordered_at); if (d) { bucket(d).orders++; if (key(h.order_status).toLowerCase() === 'canceled' || key(h.order_status).toLowerCase() === 'cancelled') bucket(d).cancellations++; } }
   const ordersWithTx = new Set<string>();
   for (const t of txs) {
@@ -64,7 +64,9 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
     const b = bucket(d), n = number(t.amount); ordersWithTx.add(key(t.amazon_order_id));
     if (n === null) { b.complete.sales = false; continue; }
     b.sales = (b.sales ?? 0) + n;
-    const type = key(t.amount_type) || 'unknown'; b.amounts[type] = (b.amounts[type] ?? 0) + n;
+    const txType = key(t.transaction_type) || null, amountType = key(t.amount_type) || null, description = key(t.amount_description) || null;
+    const entry = b.amounts.find(a => a.transaction_type === txType && a.amount_type === amountType && a.amount_description === description);
+    if (entry) entry.amount += n; else b.amounts.push({ transaction_type: txType, amount_type: amountType, amount_description: description, amount: n });
     if (t.transaction_type === 'Refund') b.refunds = (b.refunds ?? 0) + n;
     if (t.transaction_type === 'Adjustment') b.adjustments = (b.adjustments ?? 0) + n;
   }
@@ -83,10 +85,10 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   const months: Bucket[] = [];
   for (const d of days) {
     const date = d.date.slice(0, 7); let m = months.find(x => x.date === date);
-    if (!m) { m = { date, orders: 0, cancellations: 0, units: null, sales: null, amounts: {}, refunds: null, adjustments: null, cost: null, unlinkedCostItems: 0, complete: { units: true, sales: true, cost: true } }; months.push(m); }
+    if (!m) { m = { date, orders: 0, cancellations: 0, units: null, sales: null, amounts: [], refunds: null, adjustments: null, cost: null, unlinkedCostItems: 0, complete: { units: true, sales: true, cost: true } }; months.push(m); }
     m.orders += d.orders; m.cancellations += d.cancellations; m.unlinkedCostItems += d.unlinkedCostItems;
     for (const k of ['units','sales','refunds','adjustments','cost'] as const) if (d[k] !== null) m[k] = (m[k] ?? 0) + d[k]!;
-    for (const [k,v] of Object.entries(d.amounts)) m.amounts[k] = (m.amounts[k] ?? 0) + v;
+    for (const a of d.amounts) { const entry = m.amounts.find(x => x.transaction_type === a.transaction_type && x.amount_type === a.amount_type && x.amount_description === a.amount_description); if (entry) entry.amount += a.amount; else m.amounts.push({ ...a }); }
     for (const k of ['units','sales','cost'] as const) m.complete[k] &&= d.complete[k];
   }
   const missingMonths: string[] = [];

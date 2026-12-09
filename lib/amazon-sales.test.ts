@@ -15,13 +15,14 @@ function client(tables: Record<string, Row[]>, failPage = false) {
 const base = () => ({
   amazon_order_heads: [{ order_id: 'A', ordered_at: '2024-01-01T15:00:00Z' }, { order_id: 'B', ordered_at: '2024-01-01T14:59:59Z' }],
   amazon_order_head_items: [{ order_id: 'A', order_item_id: '1', sku: 'secret', quantity: 2 }, { order_id: 'A', order_item_id: '2', sku: 'other', quantity: 1 }],
-  sales_transactions: [{ id: 1, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: 100, amount_type: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T00:00:00Z' }, { id: 2, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: -20, amount_type: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-02T00:00:00Z' }, { id: 3, amazon_order_id: 'A', sku: 'secret', stock_id: 11, amount: -5, amount_type: 'Fee', transaction_type: 'Adjustment', posted_date: '2024-01-02T00:00:00Z' }, { id: 4, amazon_order_id: 'external', amount: 500, posted_date: '2024-01-02T00:00:00Z' }],
+  sales_transactions: [{ id: 1, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: 100, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T00:00:00Z' }, { id: 2, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: -20, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-02T00:00:00Z' }, { id: 3, amazon_order_id: 'A', sku: 'secret', stock_id: 11, amount: -5, amount_type: 'Fee', transaction_type: 'Adjustment', posted_date: '2024-01-02T00:00:00Z' }, { id: 4, amazon_order_id: 'external', amount: 500, posted_date: '2024-01-02T00:00:00Z' }],
   inbound_items: [{ id: 10, order_id: 'A', effective_unit_price: 10 }, { id: 11, order_id: 'A', effective_unit_price: 20 }],
 });
 test('JST、重複取引、返金、調整、未結合原価と匿名化', async () => {
  const r = await readAmazonSales(client(base()), '2024-01-02', '2024-01-03');
  assert.equal(r.days.length, 1); const d = r.days[0];
  assert.equal(d.orders, 1); assert.equal(d.units, 3); assert.equal(d.sales, 75); assert.equal(d.refunds, -20); assert.equal(d.adjustments, -5); assert.equal(d.cost, 30); assert.equal(d.unlinkedCostItems, 1); assert.equal(d.complete.cost, false); assert.equal(r.coverage.unlinkedTransactions, 1);
+ assert.deepEqual(d.amounts, [{transaction_type:'Order', amount_type:'Charge', amount_description:'Principal', amount:100}, {transaction_type:'Refund', amount_type:'Charge', amount_description:'Principal', amount:-20}, {transaction_type:'Adjustment', amount_type:'Fee', amount_description:null, amount:-5}]); assert.deepEqual(r.months[0].amounts, d.amounts);
  assert.ok(!JSON.stringify(r).includes('secret')); assert.ok(!JSON.stringify(r).includes('external'));
 });
 test('空期間と値不明は null、そろっていない', async () => {
