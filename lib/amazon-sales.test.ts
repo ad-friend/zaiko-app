@@ -1,0 +1,39 @@
+﻿import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import type { SupabaseClient } from '@supabase/supabase-js';
+// @ts-expect-error Node type stripping
+import { readAmazonSales, AmazonSalesRangeTooLargeError } from './amazon-sales.ts';
+
+type Row = Record<string, any>;
+function client(tables: Record<string, Row[]>, failPage = false) {
+  const db = { from(table: string) {
+    let rows = tables[table] ?? [];
+    const q = { select(_s: string) { return q; }, gte(k: string, v: string) { rows = rows.filter(r => r[k] >= v); return q; }, lt(k: string, v: string) { rows = rows.filter(r => r[k] < v); return q; }, in(k: string, values: unknown[]) { rows = rows.filter(r => values.map(String).includes(String(r[k]))); return q; }, order(_k: string) { return q; }, async range(a: number, b: number) { if (failPage && a >= 1000) return { data: null, error: {} }; return { data: rows.slice(a, b + 1), error: null }; }, insert() { throw Error('write'); }, update() { throw Error('write'); }, upsert() { throw Error('write'); }, delete() { throw Error('write'); } }; return q;
+  }, rpc() { throw Error('rpc'); } };
+  return db as unknown as SupabaseClient;
+}
+const base = () => ({
+  amazon_order_heads: [{ order_id: 'A', ordered_at: '2024-01-01T15:00:00Z' }, { order_id: 'B', ordered_at: '2024-01-01T14:59:59Z' }],
+  amazon_order_head_items: [{ order_id: 'A', order_item_id: '1', sku: 'secret', quantity: 2 }, { order_id: 'A', order_item_id: '2', sku: 'other', quantity: 1 }],
+  sales_transactions: [{ id: 1, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: 100, amount_type: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T00:00:00Z' }, { id: 2, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: -20, amount_type: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-02T00:00:00Z' }, { id: 3, amazon_order_id: 'A', sku: 'secret', stock_id: 11, amount: -5, amount_type: 'Fee', transaction_type: 'Adjustment', posted_date: '2024-01-02T00:00:00Z' }, { id: 4, amazon_order_id: 'external', amount: 500, posted_date: '2024-01-02T00:00:00Z' }],
+  inbound_items: [{ id: 10, order_id: 'A', effective_unit_price: 10 }, { id: 11, order_id: 'A', effective_unit_price: 20 }],
+});
+test('JST、重複取引、返金、調整、未結合原価と匿名化', async () => {
+ const r = await readAmazonSales(client(base()), '2024-01-02', '2024-01-03');
+ assert.equal(r.days.length, 1); const d = r.days[0];
+ assert.equal(d.orders, 1); assert.equal(d.units, 3); assert.equal(d.sales, 75); assert.equal(d.refunds, -20); assert.equal(d.adjustments, -5); assert.equal(d.cost, 30); assert.equal(d.unlinkedCostItems, 1); assert.equal(d.complete.cost, false); assert.equal(r.coverage.unlinkedTransactions, 1);
+ assert.ok(!JSON.stringify(r).includes('secret')); assert.ok(!JSON.stringify(r).includes('external'));
+});
+test('空期間と値不明は null、そろっていない', async () => {
+ const empty = await readAmazonSales(client({}), '2024-01-02', '2024-01-03'); assert.deepEqual(empty.days, []); assert.equal(empty.coverage.oldest, null);
+ const data = base(); data.sales_transactions[0].amount = null as any; data.sales_transactions = data.sales_transactions.slice(0, 1); data.amazon_order_head_items[0].quantity = null as any;
+ const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].sales, null); assert.equal(r.days[0].complete.sales, false); assert.equal(r.days[0].complete.units, false);
+});
+test('同一 SKU の複数明細は原価を結ばない', async () => {
+ const data = base(); data.amazon_order_head_items[1].sku = 'secret'; const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].cost, null); assert.equal(r.days[0].unlinkedCostItems, 2);
+});
+test('ページ途中の失敗と上限超え', async () => {
+ const many = Array.from({length: 200001}, (_, i) => ({ order_id: String(i), ordered_at: '2024-01-02T00:00:00Z' }));
+ await assert.rejects(readAmazonSales(client({amazon_order_heads: many}, true), '2024-01-02', '2024-01-03'), /読み取りに失敗/);
+ await assert.rejects(readAmazonSales(client({amazon_order_heads: many}), '2024-01-02', '2024-01-03'), AmazonSalesRangeTooLargeError);
+});
