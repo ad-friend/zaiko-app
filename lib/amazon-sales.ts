@@ -4,6 +4,34 @@ import { parseAmazonSalesRange } from './amazon-sales-range';
 export class AmazonSalesRangeTooLargeError extends Error {
   constructor() { super('読み取り行数の上限を超えました。範囲を狭めてください。'); this.name = 'AmazonSalesRangeTooLargeError'; }
 }
+export type AmazonSalesStage = 'heads' | 'items' | 'transactions' | 'posted' | 'stocks' | 'unknown';
+export class AmazonSalesReadError extends Error {
+  readonly code: string;
+  readonly hint_kind: string;
+  constructor(readonly stage: AmazonSalesStage, cause: unknown) {
+    super('Amazon 売上の読み取りに失敗しました');
+    const e = cause && typeof cause === 'object' ? cause as Record<string, unknown> : {};
+    const code = typeof e.code === 'string' ? e.code : '';
+    this.code = /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(code) ? code : 'unknown';
+    const message = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+    this.hint_kind = /timeout|timed out/.test(message) ? 'timeout' : /uri too long|url too long/.test(message) ? 'url_too_long' : /permission denied/.test(message) ? 'permission_denied' : /fetch failed|network/.test(message) ? 'network_error' : 'other';
+  }
+}
+export async function amazonSalesDiagnosticResponse(
+  request: Request,
+  respond: (request: Request, create: () => Promise<SupabaseClient>, read: typeof readAmazonSales) => Promise<Response>,
+  create: () => Promise<SupabaseClient>, read: typeof readAmazonSales,
+): Promise<Response> {
+  let failure: unknown;
+  const response = await respond(request, async () => {
+    try { return await create(); } catch (error) { failure = error; throw error; }
+  }, async (...args) => {
+    try { return await read(...args); } catch (error) { failure = error; throw error; }
+  });
+  if (response.status !== 500) return response;
+  const error = failure instanceof AmazonSalesReadError ? failure : new AmazonSalesReadError('unknown', null);
+  return Response.json({ ok: false, stage: error.stage, code: error.code, hint_kind: error.hint_kind }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+}
 const PAGE = 1000, LIMIT = 200000, BATCH = 100, PARALLEL = 8;
 type Row = Record<string, unknown>;
 const number = (v: unknown): number | null => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -15,18 +43,21 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   const range = parseAmazonSalesRange(from, to);
   if (!range) throw new Error('期間が不正です');
   let readCount = 0;
-  async function pages(build: () => any): Promise<Row[]> { // Supabase query builders vary by filter
+  async function pages(stage: AmazonSalesStage, build: () => any): Promise<Row[]> { // Supabase query builders vary by filter
     const rows: Row[] = [];
     for (let offset = 0; ; offset += PAGE) {
-      const { data, error } = await build().range(offset, offset + PAGE - 1);
-      if (error || !data) throw new Error('Amazon 売上の読み取りに失敗しました');
+      let result: { data: Row[] | null; error: unknown };
+      try { result = await build().range(offset, offset + PAGE - 1); }
+      catch (error) { throw new AmazonSalesReadError(stage, error); }
+      const { data, error } = result;
+      if (error || !data) throw new AmazonSalesReadError(stage, error);
       readCount += data.length;
       if (readCount > LIMIT) throw new AmazonSalesRangeTooLargeError();
       rows.push(...data);
       if (data.length < PAGE) return rows;
     }
   }
-  const heads = await pages(() => db.from('amazon_order_heads').select('order_id,ordered_at,order_status').gte('ordered_at', range.startIso).lt('ordered_at', range.endIso).order('order_id'));
+  const heads = await pages('heads', () => db.from('amazon_order_heads').select('order_id,ordered_at,order_status').gte('ordered_at', range.startIso).lt('ordered_at', range.endIso).order('order_id'));
   const ids = [...new Set(heads.map(h => key(h.order_id)).filter(Boolean))];
   const batches = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += BATCH) out.push(list.slice(i, i + BATCH)); return out; };
   // 100 件ずつの読み取りを PARALLEL 本ずつ並べて読む（順番に読むと 1 か月 1,000 件で時間切れになる）
@@ -36,12 +67,12 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
     return out.flat();
   }
   const [items, txs, posted] = await Promise.all([
-    eachBatch(ids, batch => pages(() => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity').in('order_id', batch).order('order_id').order('order_item_id'))),
-    eachBatch(ids, batch => pages(() => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id').in('amazon_order_id', batch).order('id'))),
-    pages(() => db.from('sales_transactions').select('id,amazon_order_id').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id')),
+    eachBatch(ids, batch => pages('items', () => db.from('amazon_order_head_items').select('order_id,order_item_id,sku,quantity').in('order_id', batch).order('order_id').order('order_item_id'))),
+    eachBatch(ids, batch => pages('transactions', () => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id').in('amazon_order_id', batch).order('id'))),
+    pages('posted', () => db.from('sales_transactions').select('id,amazon_order_id').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id')),
   ]);
   const stockIds = [...new Set(txs.map(t => key(t.stock_id)).filter(Boolean))];
-  const stocks = await eachBatch(stockIds, batch => pages(() => db.from('inbound_items').select('id,order_id,effective_unit_price').in('id', batch).order('id')));
+  const stocks = await eachBatch(stockIds, batch => pages('stocks', () => db.from('inbound_items').select('id,order_id,effective_unit_price').in('id', batch).order('id')));
   const byOrder = new Map(heads.map(h => [key(h.order_id), h]));
   const stock = new Map(stocks.map(s => [key(s.id), s]));
   const itemKey = (o: unknown, s: unknown) => JSON.stringify([key(o), key(s)]);

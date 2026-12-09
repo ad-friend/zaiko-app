@@ -2,7 +2,8 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 // @ts-expect-error Node type stripping
-import { readAmazonSales, AmazonSalesRangeTooLargeError } from './amazon-sales.ts';
+import { readAmazonSales, AmazonSalesRangeTooLargeError, amazonSalesDiagnosticResponse } from './amazon-sales.ts';
+import { amazonSalesResponse } from './amazon-sales-response';
 
 type Row = Record<string, any>;
 function client(tables: Record<string, Row[]>, failPage = false) {
@@ -43,4 +44,32 @@ test('100 件を超える注文を並べて読んでも、全部の明細・取�
  for (let i = 0; i < n; i++) { const id = 'O' + i; heads.push({ order_id: id, ordered_at: '2024-01-02T01:00:00Z' }); items.push({ order_id: id, order_item_id: '1', sku: 'S' + i, quantity: 1 }); txs.push({ id: i + 1, amazon_order_id: id, sku: 'S' + i, stock_id: 1000 + i, amount: 100, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T02:00:00Z' }); stocks.push({ id: 1000 + i, order_id: id, effective_unit_price: 40 }); }
  const r = await readAmazonSales(client({ amazon_order_heads: heads, amazon_order_head_items: items, sales_transactions: txs, inbound_items: stocks }), '2024-01-02', '2024-01-03');
  const d = r.days[0]; assert.equal(d.orders, n); assert.equal(d.units, n); assert.equal(d.sales, 100 * n); assert.equal(d.cost, 40 * n); assert.equal(d.unlinkedCostItems, 0); assert.equal(r.coverage.linkedOrders, n);
+});
+for (const stage of ['heads', 'items', 'transactions', 'posted', 'stocks'] as const) {
+ test(`500 は ${stage} と安全な分類を返す`, async () => {
+  process.env.READONLY_API_KEY = 'test-readonly';
+  const tables = base();
+  const db = client(tables);
+  const original = db.from.bind(db);
+  db.from = ((table: string) => {
+   const q: any = original(table); const originalRange = q.range;
+   let usesIn = false; const originalIn = q.in;
+   q.in = (...args: any[]) => { usesIn = true; return originalIn(...args); };
+   q.range = async (...args: any[]) => {
+    const current = table === 'amazon_order_heads' ? 'heads' : table === 'amazon_order_head_items' ? 'items' : table === 'inbound_items' ? 'stocks' : usesIn ? 'transactions' : 'posted';
+    if (current === stage) return { data: null, error: { code: '57014', message: 'timeout order SECRET-ORDER SKU-SECRET 12345' } };
+    return originalRange(...args);
+   };
+   return q;
+  }) as typeof db.from;
+  const request = new Request('http://localhost/api/readonly/amazon-sales?from=2024-01-02&to=2024-01-03', { headers: { authorization: 'Bearer test-readonly' } });
+  const response = await amazonSalesDiagnosticResponse(request, amazonSalesResponse, async () => db, readAmazonSales);
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { ok: false, stage, code: '57014', hint_kind: 'timeout' });
+ });
+}
+test('任意の code と message は公開しない', async () => {
+ const { AmazonSalesReadError } = await import('./amazon-sales');
+ const error = new AmazonSalesReadError('heads', { code: 'SECRET-SKU', message: 'SECRET-ORDER 12345' });
+ assert.equal(error.code, 'unknown'); assert.equal(error.hint_kind, 'other');
 });
