@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { buildIssues, type IssueKind, type Result } from "@/lib/products-sellable";
 import { Pencil, Save, X, Download, Upload, Search, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react";
 
 type Cost = { jan_code: string; condition: "new" | "used"; count: number; average: number | null; status: string };
@@ -38,6 +39,19 @@ export default function ProductsPage() {
   const [costs, setCosts] = useState<CostsResponse | null>(null);
   const [costError, setCostError] = useState(false);
   const [rows, setRows] = useState<ProductRow[]>([]);
+  const [sellable, setSellable] = useState<Result | null>(null);
+  const [sellableError, setSellableError] = useState<string | null>(null);
+  const [issueFilter, setIssueFilter] = useState<IssueKind | "全部">("全部");
+  const issues = sellable ? buildIssues(sellable, rows) : [];
+  useEffect(() => {
+    let active = true;
+    fetch("/api/sellable-stock", { cache: "no-store" }).then(async response => {
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.reason || "データを取得できませんでした");
+      if (active) setSellable(data as Result);
+    }).catch(e => { if (active) setSellableError(e instanceof Error ? e.message : "データを取得できませんでした"); });
+    return () => { active = false; };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [janCode, setJanCode] = useState("");
   const [brand, setBrand] = useState("");
@@ -408,6 +422,15 @@ const handleJanCodeCheck = async (jan: string) => {
               </div>
             </form>
           </div>
+
+          <section className="m-6 rounded-xl border border-blue-200 bg-blue-50/40 p-4" aria-live="polite">
+            <h3 className="font-bold text-slate-800">直すこと {sellable && `${issues.length}件`}</h3>
+            <p className="mt-1 text-sm text-slate-600">ここの件数があるあいだは、注文待ちや FBA の数が一部の商品に入っていないことがあります。</p>
+            {sellableError ? <p className="mt-3 text-red-700">取得できず：{sellableError}</p> : !sellable ? <p className="mt-3">読み込み中...</p> : issues.length === 0 ? <p className="mt-3">直すことはありません</p> : <details className="mt-3" open><summary className="cursor-pointer text-blue-700">一覧を見る</summary>
+              <div className="my-3 flex flex-wrap gap-2">{(["全部", "結べない注文", "未対応", "出品にない FBA", "足りない", "数なし"] as const).map(kind => <button type="button" key={kind} onClick={() => setIssueFilter(kind)} aria-pressed={issueFilter === kind} className={`rounded-full border px-3 py-1 text-sm ${issueFilter === kind ? "bg-blue-700 text-white" : "bg-white text-slate-700"}`}>{kind}</button>)}</div>
+              <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead><tr>{["種類", "何の商品か", "なぜ", "どこで何をすれば直るか"].map(x => <th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody>{issues.filter(x => issueFilter === "全部" || x.kind === issueFilter).map((x, i) => <tr key={i} className="border-t border-blue-100 align-top"><td className="p-2">{x.kind}{x.orders && ` ${x.orders.length}件`}{x.orders && <details><summary className="cursor-pointer text-blue-700">注文番号</summary>{x.orders.map((id, n) => <div key={n}>{id || "—"}</div>)}</details>}</td><td className="p-2">{x.name}<br />JAN: {x.jan}<br />ASIN: {x.asin}<br />SKU: {x.sku}</td><td className="p-2">{x.reason}</td><td className="p-2">{x.kind === "結べない注文" ? <a className="text-blue-700 underline" href="/sku">{x.action}</a> : x.kind === "未対応" ? <a className="text-blue-700 underline" href="https://m03-kanri.m03-research.workers.dev">{x.action}</a> : x.action}</td></tr>)}</tbody></table></div>
+            </details>}
+          </section>
 
           {/* リストツールバー（CSV取込は空一覧時も利用可能） */}
           {!loading && (
