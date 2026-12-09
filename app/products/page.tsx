@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { buildIssues, type IssueKind, type Result } from "@/lib/products-sellable";
+import { buildIssues, sellableDisplay, type IssueKind, type Result } from "@/lib/products-sellable";
 import { Pencil, Save, X, Download, Upload, Search, ArrowUp, ArrowDown, ArrowUpDown, Loader2 } from "lucide-react";
 
 type Cost = { jan_code: string; condition: "new" | "used"; count: number; average: number | null; status: string };
@@ -100,6 +100,14 @@ export default function ProductsPage() {
   }, []);
 
   const costByKey = new Map(costs?.costs.map((cost) => [JSON.stringify([cost.jan_code, cost.condition]), cost]));
+  const sellableByKey = new Map(sellable?.rows.map(row => [JSON.stringify([row.jan_code, row.condition]), row]));
+  const sellableCell = (jan: string, condition: "new" | "used") => {
+    if (sellableError) return <><span>—</span> <span className="text-red-700 text-xs">取得できず</span></>;
+    if (!sellable) return "読込中";
+    const row = sellableByKey.get(JSON.stringify([jan.trim(), condition]));
+    const display = sellableDisplay(row);
+    return <><div className="whitespace-nowrap font-semibold">{display.value} {display.states.map(state => <span key={state} className="rounded bg-slate-100 px-1 text-xs font-normal text-slate-700">{state}</span>)}</div>{row && <details className="text-left text-xs text-slate-600"><summary className="cursor-pointer text-blue-700">内訳</summary><div>販売中 {row.breakdown.selling}</div><div>検品待ち {row.breakdown.inspecting}</div><div>注文待ち {row.breakdown.waiting}</div><details><summary className="cursor-pointer">FBA 合計 {row.breakdown.fba_total ?? "—"}</summary>{row.breakdown.fba && ([['sellable', '販売可'], ['inbound_working', '納品中（作業中）'], ['inbound_shipped', '納品中（発送済み）'], ['inbound_receiving', '納品中（受領中）'], ['reserved_other', '予約（注文以外）'], ['unfulfillable', '販売不可'], ['researching', '調査中'], ['reserved_customer_order', '注文の予約']] as const).map(([key, label]) => <div key={key}>{label} {row.breakdown.fba![key]}</div>)}</details></details>}</>;
+  };
   const costCell = (jan: string, condition: "new" | "used") => {
     if (costError) return "取得できず";
     if (!costs) return "読込中";
@@ -426,6 +434,7 @@ const handleJanCodeCheck = async (jan: string) => {
           <section className="m-6 rounded-xl border border-blue-200 bg-blue-50/40 p-4" aria-live="polite">
             <h3 className="font-bold text-slate-800">直すこと {sellable && `${issues.length}件`}</h3>
             <p className="mt-1 text-sm text-slate-600">ここの件数があるあいだは、注文待ちや FBA の数が一部の商品に入っていないことがあります。</p>
+            {sellable?.error_reason && <p className="mt-3 text-red-700">{sellable.error_reason}{sellable.fba_reason && `（${sellable.fba_reason}）`}</p>}
             {sellableError ? <p className="mt-3 text-red-700">取得できず：{sellableError}</p> : !sellable ? <p className="mt-3">読み込み中...</p> : issues.length === 0 ? <p className="mt-3">直すことはありません</p> : <details className="mt-3" open><summary className="cursor-pointer text-blue-700">一覧を見る</summary>
               <div className="my-3 flex flex-wrap gap-2">{(["全部", "結べない注文", "未対応", "出品にない FBA", "足りない", "数なし"] as const).map(kind => <button type="button" key={kind} onClick={() => setIssueFilter(kind)} aria-pressed={issueFilter === kind} className={`rounded-full border px-3 py-1 text-sm ${issueFilter === kind ? "bg-blue-700 text-white" : "bg-white text-slate-700"}`}>{kind}</button>)}</div>
               <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead><tr>{["種類", "何の商品か", "なぜ", "どこで何をすれば直るか"].map(x => <th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody>{issues.filter(x => issueFilter === "全部" || x.kind === issueFilter).map((x, i) => <tr key={i} className="border-t border-blue-100 align-top"><td className="p-2">{x.kind}{x.orders && ` ${x.orders.length}件`}{x.orders && <details><summary className="cursor-pointer text-blue-700">注文番号</summary>{x.orders.map((id, n) => <div key={n}>{id || "—"}</div>)}</details>}</td><td className="p-2">{x.name}<br />JAN: {x.jan}<br />ASIN: {x.asin}<br />SKU: {x.sku}</td><td className="p-2">{x.reason}</td><td className="p-2">{x.kind === "結べない注文" ? <a className="text-blue-700 underline" href="/sku">{x.action}</a> : x.kind === "未対応" ? <a className="text-blue-700 underline" href="https://m03-kanri.m03-research.workers.dev">{x.action}</a> : x.action}</td></tr>)}</tbody></table></div>
@@ -482,20 +491,20 @@ const handleJanCodeCheck = async (jan: string) => {
                     <tr>
                       <th className="px-6 py-4 w-10"></th>
                       <th className="px-6 py-4">
-                        <SortBtn k="jan_code">JANコード</SortBtn>
+                        {SortBtn({ k: "jan_code", children: "JANコード" })}
                       </th>
                       <th className="px-6 py-4">
-                        <SortBtn k="brand">ブランド</SortBtn>
+                        {SortBtn({ k: "brand", children: "ブランド" })}
                       </th>
                       <th className="px-6 py-4">
-                        <SortBtn k="product_name">商品名</SortBtn>
+                        {SortBtn({ k: "product_name", children: "商品名" })}
                       </th>
                       <th className="px-6 py-4">
-                        <SortBtn k="model_number">型番</SortBtn>
+                        {SortBtn({ k: "model_number", children: "型番" })}
                       </th>
                       <th className="px-6 py-4 w-36 whitespace-nowrap">
                         <div className="flex justify-end">
-                          <SortBtn k="current_stock">現在庫数</SortBtn>
+                          {SortBtn({ k: "current_stock", children: "現在庫数" })}
                         </div>
                       </th>
                       {["新品", "中古"].map((condition) => (
@@ -504,6 +513,7 @@ const handleJanCodeCheck = async (jan: string) => {
                           {condition === "新品" && costs && <div className="text-xs font-normal normal-case">計算時刻 {new Date(costs.calculated_at).toLocaleString("ja-JP")}</div>}
                         </th>
                       ))}
+                      {['新品', '中古'].map(condition => <th key={condition} className="px-3 py-4 text-right whitespace-nowrap">売れる数<br />（{condition}）</th>)}
                       <th className="px-6 py-4 w-24 text-center">操作</th>
                     </tr>
                   </thead>
@@ -552,6 +562,8 @@ const handleJanCodeCheck = async (jan: string) => {
                         </td>
                         <td className="px-3 py-4 text-right">{costCell(row.jan_code, "new")}</td>
                         <td className="px-3 py-4 text-right">{costCell(row.jan_code, "used")}</td>
+                        <td className="px-3 py-4 text-right">{sellableCell(row.jan_code, "new")}</td>
+                        <td className="px-3 py-4 text-right">{sellableCell(row.jan_code, "used")}</td>
                         <td className="px-6 py-4 text-center">
                           {editingJanCode === row.jan_code ? (
                             <div className="flex justify-center gap-1">

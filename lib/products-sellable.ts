@@ -2,6 +2,11 @@ import type { buildSellableStock } from "./sellable-stock-read";
 export type Result = Extract<Awaited<ReturnType<typeof buildSellableStock>>, { ok: true }>;
 export type IssueKind = "結べない注文" | "未対応" | "出品にない FBA" | "足りない" | "数なし";
 export type Issue = { kind: IssueKind; name: string; jan: string; asin: string; sku: string; reason: string; action: string; orders?: string[] };
+export function sellableDisplay(row: Result["rows"][number] | undefined) {
+  if (!row) return { value: "—", states: [] as string[] };
+  const states = row.states.filter(s => s !== "参考").map(s => s === "計算できた" ? "OK" : s);
+  return { value: row.sellable == null || row.states.some(s => s === "数なし" || s === "取得できず" || s === "古い") ? "—" : String(row.sellable), states: states.length ? states : ["OK"] };
+}
 export function buildIssues(data: Result, products: { jan_code: string; product_name: string }[]): Issue[] {
   const names = new Map(products.map(p => [p.jan_code.trim(), p.product_name]));
   const identity = (jan?: string | null, asin?: string | null, sku?: string | null) => ({ name: jan && names.get(jan) || "—", jan: jan || "—", asin: asin || "—", sku: sku || "—" });
