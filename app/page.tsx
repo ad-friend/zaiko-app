@@ -9,6 +9,7 @@ import BagInboundPanel, { type BagPhoto } from "@/components/BagInboundPanel";
 import { MAX_BAG_PHOTOS, photoProblem, sendBagPhotos } from "@/lib/bag-photo-upload";
 import { pendingSourceLabel, type PendingRow } from "@/lib/inbound-pending";
 import { isRegistrableJan, type BagRun, type PriceQuote } from "@/lib/inbound-bags";
+import { moveRowToShipping } from "@/lib/inbound-row-shipping";
 
 // ----- 型定義 -----
 type ProductCondition = "new" | "used";
@@ -752,6 +753,17 @@ export default function InboundPage() {
   const removeRow = useCallback((id: string) => {
     setRows((prev) => prev.filter((r) => r.id !== id));
   }, []);
+
+  const handleMoveRowToShipping = useCallback((row: ProductRow) => {
+    const amount = Math.round(row.basePrice * row.quantity);
+    const name = row.productName || row.modelNumber || "この行";
+    if (!window.confirm(`「${name}」${amount}円を送料に移します。この行は消え、仕入総額から引いて送料に足します。`)) return;
+    const result = moveRowToShipping(rows, row.id, totalPurchase, shipping);
+    if (!result.ok) { alert(result.reason); return; }
+    setRows(result.rows);
+    setTotalPurchase(result.totalPurchase);
+    setShipping(result.shipping);
+  }, [rows, totalPurchase, shipping]);
 
   const handlePartCodeEnter = useCallback(async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase().replace(/\s+/g, "-");
@@ -1499,6 +1511,9 @@ export default function InboundPage() {
                             </td>
 
                             <td className="px-3 py-3 align-top pt-2 text-right">
+                              {!bagRun && row.basePrice > 0 && row.quantity > 0 && (
+                                <button type="button" onClick={() => handleMoveRowToShipping(row)} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-100">送料にする</button>
+                              )}
                               <button
                                 onClick={() => removeRow(row.id)}
                                 className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100"
@@ -1562,9 +1577,14 @@ export default function InboundPage() {
                                 </select>
                              </div>
                            </div>
+                           <div className="flex items-center gap-1">
+                              {!bagRun && row.basePrice > 0 && row.quantity > 0 && (
+                                <button type="button" onClick={() => handleMoveRowToShipping(row)} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-100">送料にする</button>
+                              )}
                            <button onClick={() => removeRow(row.id)} className="p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors">
                               <TrashIcon className="h-5 w-5" />
                            </button>
+                           </div>
                         </div>
 
                         <div className="space-y-3">
