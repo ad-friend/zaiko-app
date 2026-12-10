@@ -39,7 +39,8 @@ test('JST、重複取引、返金、調整、未結合原価と匿名化', async
  assert.equal(r.days.length, 1); const d = r.days[0];
  assert.equal(d.orders, 1); assert.equal(d.units, 3); assert.equal(d.sales, 75); assert.equal(d.refunds, -20); assert.equal(d.adjustments, -5); assert.equal(d.cost, 30); assert.equal(d.unlinkedCostItems, 1); assert.equal(d.complete.cost, false); assert.equal(r.coverage.unlinkedTransactions, 1);
  assert.deepEqual(d.amounts, [{transaction_type:'Order', amount_type:'Charge', amount_description:'Principal', amount:100}, {transaction_type:'Refund', amount_type:'Charge', amount_description:'Principal', amount:-20}, {transaction_type:'Adjustment', amount_type:'Fee', amount_description:null, amount:-5}]); assert.deepEqual(r.months[0].amounts, d.amounts);
- assert.ok(!JSON.stringify(r).includes('secret')); assert.ok(!JSON.stringify(r).includes('external'));
+ const { refundOrders: _orders, ...summary } = r; // 返金の注文一覧は 02 が注文を探すために注文番号・SKU をわざと持つ（M-03 v173）
+ assert.ok(!JSON.stringify(summary).includes('secret')); assert.ok(!JSON.stringify(r).includes('external'));
 });
 test('空期間と値不明は null、そろっていない', async () => {
  const empty = await readAmazonSales(client({}), '2024-01-02', '2024-01-03'); assert.deepEqual(empty.days, []); assert.equal(empty.coverage.oldest, null);
@@ -132,4 +133,27 @@ test('M-03 v167：返金は返金された日（日本時間）で別に合わ�
  );
  const r = await readAmazonSales(client(tables), '2024-01-02', '2024-01-04');
  assert.deepEqual(r.refundsByPostedDay, [{ date: '2024-01-02', amount: -20 }, { date: '2024-01-03', amount: -300 }]);
+});
+
+test('M-03 v173：返金を返金の日×注文×SKUで分け、商品代・手数料・それ以外と返品の数量を出す。合計は返金日の合計と同じ', async () => {
+ const tx = (id: number, order: string, sku: string, amount: number, type: string, desc: string, posted = '2024-01-02T03:00:00Z') => ({ id, amazon_order_id: order, sku, stock_id: null, amount, amount_type: type, amount_description: desc, transaction_type: 'Refund', posted_date: posted });
+ const r = await readAmazonSales(client({
+  amazon_order_heads: [], amazon_order_head_items: [], inbound_items: [],
+  sales_transactions: [
+   tx(1, 'R1', 'S1', -2000, 'Charge', 'Principal'), tx(2, 'R1', 'S1', -200, 'Charge', 'Tax'), tx(3, 'R1', 'S1', -50, 'Charge', 'ShippingCharge'),
+   tx(4, 'R1', 'S1', 300, 'Fee', 'Commission'), tx(5, 'R1', 'S1', -60, 'Fee', 'RefundCommission'), tx(6, 'R1', 'S1', 100, 'Fee', 'RestockingFee'),
+   tx(7, 'R2', 'S2', -1000, 'Charge', 'Principal'), tx(8, 'R3', 'S3', -700, 'Charge', 'Principal', '2024-01-02T16:00:00Z'),
+   tx(9, 'R1', 'S1', -5, 'Charge', 'Principal', '2024-02-01T00:00:00Z'),
+  ],
+  amazon_orders: [
+   { id: 1, amazon_order_id: 'R1', sku: 'S1', quantity: 2, reconciliation_status: 'returned' }, { id: 2, amazon_order_id: 'R1', sku: 'S9', quantity: 1, reconciliation_status: 'reconciled' },
+   { id: 3, amazon_order_id: 'R2', sku: 'S2', quantity: 1, reconciliation_status: 'reconciled' },
+  ],
+ }), '2024-01-02', '2024-01-04');
+ assert.deepEqual(r.refundOrders, [
+  { date: '2024-01-02', order_id: 'R1', sku: 'S1', item: -2250, fees: 240, other: 100, returned: true, returned_quantity: 2 },
+  { date: '2024-01-02', order_id: 'R2', sku: 'S2', item: -1000, fees: 0, other: 0, returned: false, returned_quantity: null },
+  { date: '2024-01-03', order_id: 'R3', sku: 'S3', item: -700, fees: 0, other: 0, returned: false, returned_quantity: null },
+ ]);
+ for (const d of r.refundsByPostedDay) assert.equal(r.refundOrders.filter(o => o.date === d.date).reduce((n, o) => n + o.item + o.fees + o.other, 0), d.amount);
 });
