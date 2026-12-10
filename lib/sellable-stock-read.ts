@@ -106,7 +106,7 @@ function applyOrderWarnings(result: ReturnType<typeof calculateSellableStock>, w
   return { ...result, rows, reference: result.reference || warnings.unresolved.length > 0, unresolved_count: warnings.unresolved.length, unresolved: warnings.unresolved, noCountJans: warnings.noCountJans };
 }
 
-export async function buildSellableStock(options: { db: SupabaseClient; fetch?: typeof fetch; env?: Record<string, string | undefined>; now?: string }) {
+export async function buildSellableStock(options: { db: SupabaseClient; fetch?: typeof fetch; env?: Record<string, string | undefined>; now?: string; includeWatch?: boolean }) {
   const fba = await fetchKanriFba({ fetch: options.fetch, env: options.env });
   try {
     const data = await readSellableStockRows(options.db);
@@ -118,7 +118,7 @@ export async function buildSellableStock(options: { db: SupabaseClient; fetch?: 
       if (!stocks.some(x => x.jan_code === warning.jan_code && x.condition === condition)) stocks.push({ jan_code: warning.jan_code, condition, selling: 0, inspecting: 0 });
     }
     const result = calculateSellableStock({ stocks, orders: orders.lines, fba: value, mirror: data.mirror, now: options.now ?? new Date().toISOString(), sku_master: data.skuMaster });
-    return { ok: true as const, ...applyOrderWarnings(result, orders), fba_reason: fba.ok ? null : fba.reason };
+    return { ok: true as const, ...applyOrderWarnings(result, orders), fba_reason: fba.ok ? null : fba.reason, ...(options.includeWatch ? { watch: value && typeof value === "object" && "watch" in value ? value.watch : null } : {}) };
   } catch {
     return { ok: false as const, reason: "DB の読み取りに失敗しました" };
   }

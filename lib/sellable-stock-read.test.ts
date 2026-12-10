@@ -89,3 +89,20 @@ test("区分不明の JAN は数なし、JAN 不明の注文は参考", async ()
   assert.ok(result.ok);
   if (result.ok) { assert.equal(result.rows[0].status, "数なし"); assert.equal(result.rows[0].sellable, null); assert.ok(result.rows[0].reason); assert.equal(result.reference, true); assert.equal(result.unresolved_count, 1); }
 });
+
+
+test("監視情報は商品マスタ用だけに付き、通常の読み取り結果と売れる数は変わらない", async () => {
+  const watch = { ok: true, last_success_at: now, items: [] };
+  const fetchWatch: typeof fetch = async () => new Response(JSON.stringify({ ...fba, watch }));
+  const options = { db: fakeDb(base()).db, env, now };
+  const original = await buildSellableStock({ ...options, fetch: fetchOk });
+  const readonly = await buildSellableStock({ ...options, fetch: fetchWatch });
+  const display = await buildSellableStock({ ...options, fetch: fetchWatch, includeWatch: true });
+  assert.deepEqual(readonly, original);
+  assert.ok(display.ok);
+  if (display.ok) {
+    const { watch: receivedWatch, ...rest } = display;
+    assert.deepEqual(receivedWatch, watch);
+    assert.deepEqual(rest, original);
+  }
+});
