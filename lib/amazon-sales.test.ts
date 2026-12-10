@@ -168,3 +168,11 @@ test('M-03 v173：返金の内訳の分け方（在庫アプリの保存の形�
  ];
  for (const [amount_type, amount_description, expected] of cases) assert.equal(refundPart({ amount_type, amount_description }), expected, `${amount_type} ${amount_description}`);
 });
+
+test('M-03 v173：同じ注文・SKU の返金が2日に分かれても、返品の数量は最初の日だけに付ける', async () => {
+ const tx = (id: number, posted: string, amount: number) => ({ id, amazon_order_id: 'R1', sku: 'S1', stock_id: null, amount, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Refund', posted_date: posted });
+ const r = await readAmazonSales(client({ amazon_order_heads: [], amazon_order_head_items: [], inbound_items: [],
+  sales_transactions: [tx(1, '2024-01-02T03:00:00Z', -1000), tx(2, '2024-01-03T03:00:00Z', -50)],
+  amazon_orders: [{ id: 1, amazon_order_id: 'R1', sku: 'S1', quantity: 1, reconciliation_status: 'returned' }] }), '2024-01-02', '2024-01-04');
+ assert.deepEqual(r.refundOrders.map(o => [o.date, o.returned, o.returned_quantity]), [['2024-01-02', true, 1], ['2024-01-03', false, null]]);
+});
