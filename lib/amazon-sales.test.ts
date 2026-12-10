@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 // @ts-expect-error Node type stripping
-import { readAmazonSales, AmazonSalesRangeTooLargeError, amazonSalesDiagnosticResponse, refundPart } from './amazon-sales.ts';
+import { readAmazonSales, AmazonSalesRangeTooLargeError, amazonSalesDiagnosticResponse } from './amazon-sales.ts';
 import { amazonSalesResponse } from './amazon-sales-response';
 
 type Row = Record<string, any>;
@@ -156,15 +156,4 @@ test('M-03 v173：返金を返金の日×注文×SKUで分け、商品代・手�
   { date: '2024-01-03', order_id: 'R3', sku: 'S3', item: -700, fees: 0, other: 0, returned: false, returned_quantity: null },
  ]);
  for (const d of r.refundsByPostedDay) assert.equal(r.refundOrders.filter(o => o.date === d.date).reduce((n, o) => n + o.item + o.fees + o.other, 0), d.amount);
-});
-
-test('M-03 v173：返金の内訳の分け方（在庫アプリの保存の形「Transaction report CSV — 〇〇」と調整の種類も）', async () => {
-
- const cases: Array<[string, string | null, string]> = [
-  ['Charge', 'Principal', 'item'], ['Charge', 'Tax', 'item'], ['Charge', 'Transaction report CSV — ShippingCharge', 'item'], ['Charge', 'Transaction report CSV — ShippingTax', 'item'],
-  ['ChargeAdjustment', 'Transaction report CSV — Goodwill', 'item'], ['Charge', 'Transaction report CSV — RestockingFee', 'other'], ['Charge', 'RestockingFee', 'other'],
-  ['Fee', 'Commission', 'fees'], ['Fee', 'Transaction report CSV — RefundCommission', 'fees'], ['FeeAdjustment', 'Transaction report CSV — ShippingChargeback', 'fees'],
-  ['ItemPrice', 'Principal', 'item'], ['ItemFees', 'Commission', 'fees'], ['Points', 'PointsReturned', 'other'], ['Promotion', 'Shipping', 'other'],
- ];
- for (const [amount_type, amount_description, expected] of cases) assert.equal(refundPart({ amount_type, amount_description }), expected, `${amount_type} ${amount_description}`);
 });

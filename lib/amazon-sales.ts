@@ -40,11 +40,11 @@ const key = (v: unknown) => v == null ? '' : String(v);
 const ITEM_REFUND = new Set(['principal', 'tax', 'shippingcharge', 'shippingtax', 'giftwrap', 'giftwraptax', 'giftwrapcharge']);
 /** 返金の取引を、商品代（item）・手数料（fees）・それ以外（other）に分ける。 */
 export function refundPart(t: Row): 'item' | 'fees' | 'other' {
-  // 在庫アプリは API の標準の内訳以外を「Transaction report CSV — 〇〇」の形で保存する＝最後の「—」の後ろで見る
-  const description = key(t.amount_description).split('—').pop()!.replace(/\s/g, '').toLowerCase(), type = key(t.amount_type).replace(/\s/g, '').toLowerCase();
+  const description = key(t.amount_description).replace(/\s/g, '').toLowerCase(), type = key(t.amount_type).toLowerCase();
   if (description === 'restockingfee') return 'other';
-  if (type.startsWith('charge') || type === 'itemprice') return ITEM_REFUND.has(description) || !description.includes('fee') ? 'item' : 'other';
-  if (type.startsWith('fee') || type === 'itemfees') return 'fees';
+  if (ITEM_REFUND.has(description)) return 'item';
+  if (type.includes('fee')) return 'fees';
+  if (type === 'charge' || type === 'itemprice') return 'item';
   return 'other';
 }
 
