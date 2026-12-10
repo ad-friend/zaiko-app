@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 function client(tables: Record<string, Row[]>, failPage = false) {
   const db = { from(table: string) {
     let rows = tables[table] ?? [];
-    const q = { select(_s: string) { return q; }, gte(k: string, v: string) { rows = rows.filter(r => r[k] >= v); return q; }, lt(k: string, v: string) { rows = rows.filter(r => r[k] < v); return q; }, in(k: string, values: unknown[]) { rows = rows.filter(r => values.map(String).includes(String(r[k]))); return q; }, order(_k: string) { return q; }, async range(a: number, b: number) { if (failPage && a >= 1000) return { data: null, error: {} }; return { data: rows.slice(a, b + 1), error: null }; }, insert() { throw Error('write'); }, update() { throw Error('write'); }, upsert() { throw Error('write'); }, delete() { throw Error('write'); } }; return q;
+    const q = { select(_s: string) { return q; }, gte(k: string, v: string) { rows = rows.filter(r => r[k] >= v); return q; }, lt(k: string, v: string) { rows = rows.filter(r => r[k] < v); return q; }, eq(k: string, v: string) { rows = rows.filter(r => r[k] === v); return q; }, in(k: string, values: unknown[]) { rows = rows.filter(r => values.map(String).includes(String(r[k]))); return q; }, order(_k: string) { return q; }, async range(a: number, b: number) { if (failPage && a >= 1000) return { data: null, error: {} }; return { data: rows.slice(a, b + 1), error: null }; }, insert() { throw Error('write'); }, update() { throw Error('write'); }, upsert() { throw Error('write'); }, delete() { throw Error('write'); } }; return q;
   }, rpc() { throw Error('rpc'); } };
   return db as unknown as SupabaseClient;
 }
@@ -35,9 +35,9 @@ test('同一 SKU の複数明細は原価を結ばない', async () => {
  const data = base(); data.amazon_order_head_items[1].sku = 'secret'; const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].cost, null); assert.equal(r.days[0].unlinkedCostItems, 2);
 });
 test('ページ途中の失敗と上限超え', async () => {
- const many = Array.from({length: 200001}, (_, i) => ({ order_id: String(i), ordered_at: '2024-01-02T00:00:00Z' }));
- await assert.rejects(readAmazonSales(client({amazon_order_heads: many}, true), '2024-01-02', '2024-01-03'), /読み取りに失敗/);
- await assert.rejects(readAmazonSales(client({amazon_order_heads: many}), '2024-01-02', '2024-01-03'), AmazonSalesRangeTooLargeError);
+ const many = Array.from({length: 200001}, (_, i) => ({ id: i, posted_date: '2024-01-02T00:00:00Z' }));
+ await assert.rejects(readAmazonSales(client({sales_transactions: many}, true), '2024-01-02', '2024-01-03'), /読み取りに失敗/);
+ await assert.rejects(readAmazonSales(client({sales_transactions: many}), '2024-01-02', '2024-01-03'), AmazonSalesRangeTooLargeError);
 });
 test('100 件を超える注文を並べて読んでも、全部の明細・取引・原価を数える', async () => {
  const n = 950, heads = [], items = [], txs = [], stocks = [];
@@ -45,7 +45,7 @@ test('100 件を超える注文を並べて読んでも、全部の明細・取�
  const r = await readAmazonSales(client({ amazon_order_heads: heads, amazon_order_head_items: items, sales_transactions: txs, inbound_items: stocks }), '2024-01-02', '2024-01-03');
  const d = r.days[0]; assert.equal(d.orders, n); assert.equal(d.units, n); assert.equal(d.sales, 100 * n); assert.equal(d.cost, 40 * n); assert.equal(d.unlinkedCostItems, 0); assert.equal(r.coverage.linkedOrders, n);
 });
-for (const stage of ['heads', 'items', 'transactions', 'posted', 'stocks'] as const) {
+for (const stage of ['heads', 'items', 'posted', 'prior', 'stocks'] as const) {
  test(`500 は ${stage} と安全な分類を返す`, async () => {
   process.env.READONLY_API_KEY = 'test-readonly';
   const tables = base();
@@ -53,10 +53,10 @@ for (const stage of ['heads', 'items', 'transactions', 'posted', 'stocks'] as co
   const original = db.from.bind(db);
   db.from = ((table: string) => {
    const q: any = original(table); const originalRange = q.range;
-   let usesIn = false; const originalIn = q.in;
-   q.in = (...args: any[]) => { usesIn = true; return originalIn(...args); };
+   let isPrior = false; const originalEq = q.eq;
+   q.eq = (...args: any[]) => { isPrior = true; return originalEq(...args); };
    q.range = async (...args: any[]) => {
-    const current = table === 'amazon_order_heads' ? 'heads' : table === 'amazon_order_head_items' ? 'items' : table === 'inbound_items' ? 'stocks' : usesIn ? 'transactions' : 'posted';
+    const current = table === 'amazon_order_heads' ? 'heads' : table === 'amazon_order_head_items' ? 'items' : table === 'inbound_items' ? 'stocks' : isPrior ? 'prior' : 'posted';
     if (current === stage) return { data: null, error: { code: '57014', message: 'timeout order SECRET-ORDER SKU-SECRET 12345' } };
     return originalRange(...args);
    };
@@ -72,4 +72,26 @@ test('任意の code と message は公開しない', async () => {
  const { AmazonSalesReadError } = await import('./amazon-sales');
  const error = new AmazonSalesReadError('heads', { code: 'SECRET-SKU', message: 'SECRET-ORDER 12345' });
  assert.equal(error.code, 'unknown'); assert.equal(error.hint_kind, 'other');
+});
+test('注文日と Order の推定日、未結合と最新取引日', async () => {
+ const r = await readAmazonSales(client({
+  amazon_order_heads: [{ order_id: 'A', ordered_at: '2023-12-30T16:00:00Z' }],
+  sales_transactions: [
+   { id: 1, amazon_order_id: ' A ', transaction_type: 'Order', amount: 10, posted_date: '2024-01-02T01:00:00Z' },
+   { id: 2, amazon_order_id: 'B', transaction_type: 'Order', amount: 20, posted_date: '2024-01-02T03:00:00Z' },
+   { id: 3, amazon_order_id: 'B', transaction_type: 'Order', amount: 30, posted_date: '2024-01-02T02:00:00Z' },
+   { id: 4, amazon_order_id: 'C', transaction_type: 'Refund', amount: -5, posted_date: '2024-01-02T16:00:00Z' },
+   { id: 5, amazon_order_id: ' ', amount: 1, posted_date: '2024-01-02T10:00:00Z' },
+   { id: 6, amazon_order_id: 'D', transaction_type: 'Refund', amount: -1, posted_date: '2024-01-02T10:00:00Z' },
+   { id: 7, amazon_order_id: 'C', transaction_type: 'Order', posted_date: '2023-11-18T16:00:00Z' },
+  ],
+ }), '2024-01-02', '2024-01-04');
+ assert.equal(r.days.find(d => d.date === '2023-12-31')?.sales, 10);
+ assert.equal(r.days.find(d => d.date === '2024-01-02')?.sales, 50);
+ assert.equal(r.days.find(d => d.date === '2023-11-19')?.refunds, -5);
+ assert.equal(r.coverage.estimatedOrders, 2); assert.equal(r.coverage.unlinkedTransactions, 2);
+ assert.equal(r.coverage.transactionsWithoutOrderId, 1); assert.equal(r.coverage.transactionsNewestPosted, '2024-01-03');
+ // 期間より前の注文日の分は金額だけ。注文の数は期間内の注文日（B）だけ＝月ごとに読んでも二重に数えない
+ assert.equal(r.days.find(d => d.date === '2023-12-31')?.orders, 0); assert.equal(r.days.find(d => d.date === '2023-11-19')?.orders, 0);
+ assert.equal(r.days.find(d => d.date === '2024-01-02')?.orders, 1); assert.equal(r.coverage.orders, 1);
 });
