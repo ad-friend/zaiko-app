@@ -124,3 +124,12 @@ test('期間より前の注文日の返金は、数量・原価を数えず欠�
  assert.equal(d.refunds, -100); assert.equal(d.orders, 0); assert.equal(d.units, null); assert.equal(d.cost, null);
  assert.equal(d.unlinkedCostItems, 0); assert.equal(d.complete.cost, true); assert.equal(r.coverage.costItems, 0);
 });
+test('M-03 v167：返金は返金された日（日本時間）で別に合わせる。注文と結べない返金も入れ、期間の外は入れない', async () => {
+ const tables = base();
+ tables.sales_transactions.push(
+  { id: 90, amazon_order_id: 'Z', sku: 'x', stock_id: null, amount: -300, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-02T15:30:00Z' } as any,
+  { id: 91, amazon_order_id: 'Z', sku: 'x', stock_id: null, amount: -999, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-03T15:30:00Z' } as any,
+ );
+ const r = await readAmazonSales(client(tables), '2024-01-02', '2024-01-04');
+ assert.deepEqual(r.refundsByPostedDay, [{ date: '2024-01-02', amount: -20 }, { date: '2024-01-03', amount: -300 }]);
+});

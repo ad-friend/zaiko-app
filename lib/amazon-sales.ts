@@ -181,5 +181,14 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   const unlinkedTransactions = txs.filter(t => !dates.has(orderId(t.amazon_order_id))).length;
   const newestPosted = txs.reduce((latest, t) => { const time = Date.parse(key(t.posted_date)); return Number.isFinite(time) ? Math.max(latest, time) : latest; }, -Infinity);
   const transactionCoverage: { estimatedOrders?: number; transactionsNewestPosted?: string | null; transactionsWithoutOrderId?: number } = { estimatedOrders, transactionsNewestPosted: Number.isFinite(newestPosted) ? day(new Date(newestPosted).toISOString()) : null, transactionsWithoutOrderId: txs.filter(t => !orderId(t.amazon_order_id)).length };
-  return { version: 1, days, months, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems, costItems, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
+  // M-03 v167：返金を「返金された日」（posted_date の日本時間の日）で合わせた物。注文日の数え方の画面で、返金を起きた日に出すため。注文と結べない返金も入れる。
+  const refundDays = new Map<string, number>();
+  for (const t of txs) {
+    if (t.transaction_type !== 'Refund') continue;
+    const d = day(key(t.posted_date)), n = number(t.amount);
+    if (!d || d < from || d >= to || n === null) continue;
+    refundDays.set(d, (refundDays.get(d) ?? 0) + n);
+  }
+  const refundsByPostedDay = [...refundDays].sort(([a], [b]) => a < b ? -1 : 1).map(([date, amount]) => ({ date, amount }));
+  return { version: 1, days, months, refundsByPostedDay, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems, costItems, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
 }
