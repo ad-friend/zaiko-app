@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
     let totalFetched = 0;
     let rowsInserted = 0;
     let rowsSkipped = 0;
+    let verifyExpected = 0;
+    let verifyFound: number | null = 0;
+    let verifyMissing: number | null = 0;
     let next: string | null = null;
     let hitPageLimit = false;
 
@@ -49,7 +52,8 @@ export async function POST(request: NextRequest) {
       listPages += pagesFetched;
 
       if (rows.length > 0) {
-        const { inserted, skipped, tableMissing } = await upsertSalesTransactionRows(rows);
+        const result = await upsertSalesTransactionRows(rows);
+        const { inserted, skipped, tableMissing } = result;
         if (tableMissing) {
           return NextResponse.json(
             {
@@ -58,6 +62,9 @@ export async function POST(request: NextRequest) {
             { status: 500 }
           );
         }
+        verifyExpected += result.verifyExpected;
+        verifyFound = verifyFound === null || result.verifyFound === null ? null : verifyFound + result.verifyFound;
+        verifyMissing = verifyMissing === null || result.verifyMissing === null ? null : verifyMissing + result.verifyMissing;
         rowsInserted += inserted;
         rowsSkipped += skipped;
         totalFetched += rows.length;
@@ -77,6 +84,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         ok: true,
         message: "指定期間に財務イベントはありませんでした。",
+        verifyExpected, verifyFound, verifyMissing,
         rowsInserted: 0,
         rowsSkipped: 0,
         totalFetched: 0,
@@ -90,6 +98,7 @@ export async function POST(request: NextRequest) {
       message: hitPageLimit
         ? `財務イベントを取得し保存しました（ページ上限 ${MAX_LIST_FINANCIAL_PAGES} に達したため未完了の可能性があります）。`
         : "財務イベントを取得し、sales_transactions に保存しました。",
+      verifyExpected, verifyFound, verifyMissing,
       rowsInserted,
       rowsSkipped,
       totalFetched,

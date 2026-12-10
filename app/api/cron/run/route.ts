@@ -26,6 +26,7 @@ import {
 import { deleteCronState, getCronState, setCronState } from "@/lib/cron-continuation-state";
 import { parseActiveListingsTsv } from "@/lib/amazon-listing-tsv";
 import iconv from "iconv-lite";
+import { runDailyCleanup } from "@/lib/daily-cleanup";
 import { internalAuthHeaders } from "@/lib/app-auth";
 
 // 注文の再取得は子APIの完了を待つため、Vercel Hobby の上限 300 秒にする。
@@ -95,14 +96,14 @@ async function cleanupOldJobs(days = 90): Promise<void> {
   // created_at は started_at
   const { error } = await supabase.from("cron_jobs").delete().lt("started_at", cutoff);
   if (error) {
-    console.error("[cron/run] cron_jobs cleanup failed:", error.message);
+    throw new Error(`cron_jobs cleanup: ${error.message}`);
   }
 }
 
 async function cleanupOldDashboardNotices(days = 90): Promise<void> {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   const { error } = await supabase.from("dashboard_notices").delete().lt("created_at", cutoff);
-  if (error) console.error("[cron/run] dashboard_notices cleanup failed:", error.message);
+  if (error) throw new Error(`dashboard_notices cleanup: ${error.message}`);
 }
 
 type TokyoYesterdayBounds = {
@@ -245,6 +246,7 @@ async function runFinancesPoll(): Promise<{ fetched: number; summary: string; me
       rowsFlattened: chunk.rows.length,
       rowsInserted: upsert.inserted,
       rowsSkipped: upsert.skipped,
+      verifyExpected: upsert.verifyExpected, verifyFound: upsert.verifyFound, verifyMissing: upsert.verifyMissing,
       windowComplete: chunk.complete,
       hasMoreToken: Boolean(chunk.nextToken),
     },
@@ -471,8 +473,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "jobKey を指定してください。" }, { status: 400 });
   }
 
-  await cleanupOldJobs(90);
-  await cleanupOldDashboardNotices(90);
+  await runDailyCleanup({ getState: getCronState, setState: setCronState, cleanJobs: () => cleanupOldJobs(90), cleanNotices: () => cleanupOldDashboardNotices(90) });
   const jobId = await startJob(jobKey);
   const startedAt = nowIso();
 

@@ -9,7 +9,8 @@ import {
 } from "@/lib/sales-transaction-idempotency";
 import { applyCanonicalToSalesTransactionRowForApi } from "@/lib/canonical-sales-transaction";
 
-const UPSERT_CHUNK = 500;
+const UPSERT_CHUNK = 100;
+const ORIGINAL_DEDUPE_CHUNK = 500;
 
 export type Currency = { CurrencyCode?: string; CurrencyAmount?: number };
 type ChargeComponent = { ChargeType?: string; ChargeAmount?: Currency };
@@ -877,7 +878,7 @@ export async function debugScanListFinancialEvents(
   return buildResult(!nextToken, nextToken);
 }
 
-export type UpsertSalesResult = { inserted: number; skipped: number; tableMissing: boolean };
+export type UpsertSalesResult = { inserted: number; skipped: number; tableMissing: boolean; verifyExpected: number; verifyFound: number | null; verifyMissing: number | null };
 
 const WAREHOUSE_DAMAGE_TYPE = "WAREHOUSE_DAMAGE";
 const WAREHOUSE_LOST_TYPE = "WAREHOUSE_LOST";
@@ -945,7 +946,7 @@ export function dedupeWarehouseDamageLostAdjustmentRows(rows: SalesTransactionRo
 
 export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[]): Promise<UpsertSalesResult> {
   if (allRows.length === 0) {
-    return { inserted: 0, skipped: 0, tableMissing: false };
+    return { inserted: 0, skipped: 0, tableMissing: false, verifyExpected: 0, verifyFound: 0, verifyMissing: 0 };
   }
   const deduped = dedupeWarehouseDamageLostAdjustmentRows(allRows);
   const rows = deduped.map(applyCanonicalToSalesTransactionRowForApi);
@@ -979,8 +980,10 @@ export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[])
 
   let inserted = 0;
   let skipped = 0;
-  for (let i = 0; i < insertPayload.length; i += UPSERT_CHUNK) {
-    const chunk = dedupeUpsertChunkByIdempotencyKey(insertPayload.slice(i, i + UPSERT_CHUNK));
+  for (let i = 0; i < insertPayload.length; i += ORIGINAL_DEDUPE_CHUNK) {
+    const originalChunk = dedupeUpsertChunkByIdempotencyKey(insertPayload.slice(i, i + ORIGINAL_DEDUPE_CHUNK));
+    for (let j = 0; j < originalChunk.length; j += UPSERT_CHUNK) {
+    const chunk = originalChunk.slice(j, j + UPSERT_CHUNK);
     const { data, error } = await supabase
       .from("sales_transactions")
       .upsert(chunk, {
@@ -991,7 +994,7 @@ export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[])
 
     if (error) {
       if (error.code === "42P01") {
-        return { inserted: 0, skipped: 0, tableMissing: true };
+        return { inserted: 0, skipped: 0, tableMissing: true, verifyExpected: 0, verifyFound: null, verifyMissing: null };
       }
       throw error;
     }
@@ -999,6 +1002,17 @@ export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[])
     const insertedInChunk = Array.isArray(data) ? data.length : 0;
     inserted += insertedInChunk;
     skipped += chunk.length - insertedInChunk;
+    }
   }
-  return { inserted, skipped, tableMissing: false };
+  const keys = [...new Set(insertPayload.map((row) => row.idempotency_key))];
+  let verifyFound = 0;
+  for (let i = 0; i < keys.length; i += UPSERT_CHUNK) {
+    const { data, error } = await supabase.from("sales_transactions").select("idempotency_key").in("idempotency_key", keys.slice(i, i + UPSERT_CHUNK));
+    if (error) {
+      console.error("[sales verification]", error.message);
+      return { inserted, skipped, tableMissing: false, verifyExpected: keys.length, verifyFound: null, verifyMissing: null };
+    }
+    verifyFound += new Set((data ?? []).map((row) => row.idempotency_key)).size;
+  }
+  return { inserted, skipped, tableMissing: false, verifyExpected: keys.length, verifyFound, verifyMissing: keys.length - verifyFound };
 }
