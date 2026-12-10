@@ -57,10 +57,11 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
       if (data.length < PAGE) return rows;
     }
   }
+  // posted_date で絞る読みは posted_date の索引の順に並べる（id 順だと表全体を見て時間切れになった 12/10）
   const priorStart = new Date(Date.parse(range.startIso) - 45 * 86400000).toISOString();
   const [txs, prior] = await Promise.all([
-    pages('posted', () => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id,posted_date').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('id')),
-    pages('prior', () => db.from('sales_transactions').select('id,amazon_order_id,posted_date').gte('posted_date', priorStart).lt('posted_date', range.startIso).eq('transaction_type', 'Order').order('id')),
+    pages('posted', () => db.from('sales_transactions').select('id,amazon_order_id,sku,amount,amount_type,amount_description,transaction_type,stock_id,posted_date').gte('posted_date', range.startIso).lt('posted_date', range.endIso).order('posted_date').order('id')),
+    pages('prior', () => db.from('sales_transactions').select('id,amazon_order_id,posted_date').gte('posted_date', priorStart).lt('posted_date', range.startIso).eq('transaction_type', 'Order').order('posted_date').order('id')),
   ]);
   const orderId = (v: unknown) => key(v).trim();
   const ids = [...new Set(txs.map(t => orderId(t.amazon_order_id)).filter(Boolean))];
