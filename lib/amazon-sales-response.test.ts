@@ -31,7 +31,7 @@ test("期間、正常、上限と内部エラー", async () => {
   let calls = 0;
   const read: typeof import("./amazon-sales").readAmazonSales = async (db, from, to) => {
     calls++; assert.equal(db, client); assert.equal(from, "2026-01-01"); assert.equal(to, "2026-02-01");
-    return { version: 1, days: [], months: [], refundsByPostedDay: [], coverage: { oldest: "2026-01-01", newest: "2026-01-01", missingMonths: [], unlinkedTransactions: 0, unlinkedTransactionsBasis: "", linkedOrders: 0, orders: 0, linkedCostItems: 0, costItems: 0, months: [] } };
+    return { version: 1, days: [], months: [], refundsByPostedDay: [], refundOrders: [], coverage: { oldest: "2026-01-01", newest: "2026-01-01", missingMonths: [], unlinkedTransactions: 0, unlinkedTransactionsBasis: "", linkedOrders: 0, orders: 0, linkedCostItems: 0, costItems: 0, months: [] } };
   };
   for (const query of ["", "?from=2026-02-30&to=2026-03-01", "?from=2026-02-01&to=2026-01-01", "?from=2024-01-01&to=2025-01-02"]) {
     const response = await amazonSalesResponse(request(query), createClient, read);
