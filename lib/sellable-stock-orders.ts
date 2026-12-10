@@ -15,7 +15,7 @@ export function buildOrderLines(input: Input): { lines: OrderLine[]; unresolved:
     const k = key(String(s.order_id), String(s.jan_code), c);
     linked.set(k, (linked.get(k) ?? 0) + 1);
   }
-  const add = (id: string, jan: string, condition: Condition, required: number, review = false) => lines.push({ order_id: id, jan_code: jan, condition, required, linked: linked.get(key(id, jan, condition)) ?? 0, needs_review: review });
+  const add = (id: string, jan: string, condition: Condition, required: number, review = false) => lines.push({ order_id: id, jan_code: jan, condition, required, linked: 0, needs_review: review });
   const missing = (id: string, sku: string | null, asin: string | null) => unresolved.push({ order_id: id, sku, asin, reason: "JAN に結べない" });
   const flag = (jan: string, reason: string) => { if (!noCountJans.some(x => x.jan_code === jan && x.reason === reason)) noCountJans.push({ jan_code: jan, reason }); };
   const headIds = new Set(input.heads.map(h => String(h.order_id ?? "")));
@@ -49,6 +49,29 @@ export function buildOrderLines(input: Input): { lines: OrderLine[]; unresolved:
   };
   for (const row of input.orders) { const id = String(row.amazon_order_id ?? ""); if (!headIds.has(id)) pending(row, id); }
   for (const row of input.others) pending(row, String(row.order_id ?? ""));
+  // 同じ注文・同じ区分の在庫を、まず同じ JAN の行へ、余りを足りない行へ当てる（JAN の違う在庫を手で紐づけた注文も数える。v161）
+  for (const line of lines) {
+    const k = key(line.order_id, line.jan_code, line.condition);
+    const count = Math.min(Math.max(0, line.required), linked.get(k) ?? 0);
+    line.linked = count;
+    linked.set(k, (linked.get(k) ?? 0) - count);
+  }
+  const remaining = new Map<string, number>();
+  for (const [k, count] of linked) {
+    const [id, , condition] = JSON.parse(k) as string[];
+    const group = key(id, condition);
+    remaining.set(group, (remaining.get(group) ?? 0) + count);
+  }
+  for (const line of lines) {
+    const group = key(line.order_id, line.condition);
+    const count = Math.min(Math.max(0, line.required - line.linked), remaining.get(group) ?? 0);
+    line.linked += count;
+    remaining.set(group, (remaining.get(group) ?? 0) - count);
+  }
+  // 計算側（sellable-stock.ts）は同じ注文・JAN・区分の行を「必要数は足す・付いた数は一番大きい値」でまとめるので、同じ行の組には当てた数の合計を入れる。
+  const totals = new Map<string, number>();
+  for (const line of lines) { const k = key(line.order_id, line.jan_code, line.condition); totals.set(k, (totals.get(k) ?? 0) + line.linked); }
+  for (const line of lines) line.linked = totals.get(key(line.order_id, line.jan_code, line.condition)) ?? 0;
   return { lines, unresolved, noCountJans };
 }
 
