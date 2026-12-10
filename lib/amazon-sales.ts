@@ -121,15 +121,45 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   }
   for (const id of ids) { const d = dates.get(id); if (d && !ordersWithTx.has(id)) bucket(d).complete.sales = false; }
   const ordersWithItems = new Set<string>();
+  const itemGroups = new Map<string, Row[]>();
   for (const item of items) {
-    const d = dates.get(orderId(item.order_id)); if (!d) continue;
+    const d = dates.get(orderId(item.order_id)); if (!d || d < from || d >= to) continue; // 数量・原価も期間内の注文日だけ（月ごとに読んでも二重に数えない）
     const b = bucket(d), q = number(item.quantity), k = itemKey(item.order_id, item.sku); ordersWithItems.add(orderId(item.order_id));
     if (q === null || q < 0 || !Number.isInteger(q)) b.complete.units = false; else b.units = (b.units ?? 0) + q;
-    const found = costStocks.get(k) ?? new Set<string>();
-    if (!key(item.sku) || itemCounts.get(k) !== 1 || q === null || !Number.isInteger(q) || q <= 0 || found.size !== q) { b.unlinkedCostItems++; b.complete.cost = false; continue; }
-    for (const id of found) b.cost = (b.cost ?? 0) + number(stock.get(id)!.effective_unit_price)!;
+    const id = orderId(item.order_id); if (!itemGroups.has(id)) itemGroups.set(id, []); itemGroups.get(id)!.push(item);
   }
-  for (const id of ids) { const d = dates.get(id); if (d && !ordersWithItems.has(id)) { bucket(d).complete.units = false; bucket(d).complete.cost = false; } }
+  const orderTransactions = new Map<string, Row[]>();
+  for (const t of txs) if (t.transaction_type === 'Order') { const id = orderId(t.amazon_order_id); if (!orderTransactions.has(id)) orderTransactions.set(id, []); orderTransactions.get(id)!.push(t); }
+  let costItems = 0, linkedCostItems = 0;
+  for (const id of ids) {
+    const d = dates.get(id); if (!d || d < from || d >= to) continue;
+    const b = bucket(d), group = itemGroups.get(id) ?? [];
+    if (!ordersWithItems.has(id)) b.complete.units = false;
+    const linked = (item: Row) => {
+      const q = number(item.quantity), k = itemKey(item.order_id, item.sku), found = costStocks.get(k) ?? new Set<string>();
+      return !!key(item.sku) && itemCounts.get(k) === 1 && q !== null && Number.isInteger(q) && q > 0 && found.size === q;
+    };
+    if (group.some(linked)) {
+      costItems += group.length;
+      for (const item of group) {
+        if (!linked(item)) { b.unlinkedCostItems++; b.complete.cost = false; continue; }
+        linkedCostItems++;
+        for (const stockId of costStocks.get(itemKey(item.order_id, item.sku))!) b.cost = (b.cost ?? 0) + number(stock.get(stockId)!.effective_unit_price)!;
+      }
+      continue;
+    }
+    const orderRows = orderTransactions.get(id) ?? [];
+    if (!orderRows.length) {
+      costItems += group.length; b.unlinkedCostItems += group.length; b.complete.cost = false; continue;
+    }
+    const stockIds = new Set(orderRows.map(t => key(t.stock_id)).filter(Boolean));
+    if (!stockIds.size) { costItems++; b.unlinkedCostItems++; b.complete.cost = false; continue; }
+    for (const stockId of stockIds) {
+      costItems++; const s = stock.get(stockId), price = number(s?.effective_unit_price);
+      if (!s || orderId(s.order_id) !== id || price === null) { b.unlinkedCostItems++; b.complete.cost = false; continue; }
+      linkedCostItems++; b.cost = (b.cost ?? 0) + price;
+    }
+  }
   const days = [...buckets.values()].sort((a,b) => a.date.localeCompare(b.date));
   const months: Bucket[] = [];
   for (const d of days) {
@@ -150,5 +180,5 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   const unlinkedTransactions = txs.filter(t => !dates.has(orderId(t.amazon_order_id))).length;
   const newestPosted = txs.reduce((latest, t) => { const time = Date.parse(key(t.posted_date)); return Number.isFinite(time) ? Math.max(latest, time) : latest; }, -Infinity);
   const transactionCoverage: { estimatedOrders?: number; transactionsNewestPosted?: string | null; transactionsWithoutOrderId?: number } = { estimatedOrders, transactionsNewestPosted: Number.isFinite(newestPosted) ? day(new Date(newestPosted).toISOString()) : null, transactionsWithoutOrderId: txs.filter(t => !orderId(t.amazon_order_id)).length };
-  return { version: 1, days, months, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems: items.filter(i => dates.has(orderId(i.order_id))).length - days.reduce((n,d) => n + d.unlinkedCostItems, 0), costItems: items.filter(i => dates.has(orderId(i.order_id))).length, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
+  return { version: 1, days, months, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems, costItems, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
 }

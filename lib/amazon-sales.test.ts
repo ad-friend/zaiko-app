@@ -19,6 +19,21 @@ const base = () => ({
   sales_transactions: [{ id: 1, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: 100, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Order', posted_date: '2024-01-02T00:00:00Z' }, { id: 2, amazon_order_id: 'A', sku: 'secret', stock_id: 10, amount: -20, amount_type: 'Charge', amount_description: 'Principal', transaction_type: 'Refund', posted_date: '2024-01-02T00:00:00Z' }, { id: 3, amazon_order_id: 'A', sku: 'secret', stock_id: 11, amount: -5, amount_type: 'Fee', transaction_type: 'Adjustment', posted_date: '2024-01-02T00:00:00Z' }, { id: 4, amazon_order_id: 'external', amount: 500, posted_date: '2024-01-02T00:00:00Z' }],
   inbound_items: [{ id: 10, order_id: 'A', effective_unit_price: 10 }, { id: 11, order_id: 'A', effective_unit_price: 20 }],
 });
+test('明細のない注文は Order の在庫を重複なく結び、不明な在庫は未結合にする', async () => {
+ const rows = [
+  { id: 1, amazon_order_id: ' A ', transaction_type: 'Order', stock_id: 10 },
+  { id: 2, amazon_order_id: 'A', transaction_type: 'Order', stock_id: 10 },
+  { id: 3, amazon_order_id: 'A', transaction_type: 'Order', stock_id: 11 },
+  { id: 4, amazon_order_id: 'B', transaction_type: 'Order' },
+  { id: 5, amazon_order_id: 'C', transaction_type: 'Order', stock_id: 12 },
+ ].map(row => ({ ...row, amount: 1, posted_date: '2024-01-02T00:00:00Z' }));
+ const r = await readAmazonSales(client({ sales_transactions: rows, inbound_items: [
+  { id: 10, order_id: ' A ', effective_unit_price: 30 }, { id: 11, order_id: 'wrong', effective_unit_price: 50 }, { id: 12, order_id: 'C', effective_unit_price: null },
+ ] }), '2024-01-02', '2024-01-03');
+ assert.equal(r.days[0].cost, 30); assert.equal(r.days[0].units, null); assert.equal(r.days[0].complete.units, false);
+ assert.equal(r.days[0].unlinkedCostItems, 3); assert.equal(r.days[0].complete.cost, false);
+ assert.equal(r.coverage.costItems, 4); assert.equal(r.coverage.linkedCostItems, 1);
+});
 test('JST、重複取引、返金、調整、未結合原価と匿名化', async () => {
  const r = await readAmazonSales(client(base()), '2024-01-02', '2024-01-03');
  assert.equal(r.days.length, 1); const d = r.days[0];
@@ -31,8 +46,8 @@ test('空期間と値不明は null、そろっていない', async () => {
  const data = base(); data.sales_transactions[0].amount = null as any; data.sales_transactions = data.sales_transactions.slice(0, 1); data.amazon_order_head_items[0].quantity = null as any;
  const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].sales, null); assert.equal(r.days[0].complete.sales, false); assert.equal(r.days[0].complete.units, false);
 });
-test('同一 SKU の複数明細は原価を結ばない', async () => {
- const data = base(); data.amazon_order_head_items[1].sku = 'secret'; const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].cost, null); assert.equal(r.days[0].unlinkedCostItems, 2);
+test('同一 SKU の複数明細が結べないときは Order の在庫を使う', async () => {
+ const data = base(); data.amazon_order_head_items[1].sku = 'secret'; const r = await readAmazonSales(client(data), '2024-01-02', '2024-01-03'); assert.equal(r.days[0].cost, 10); assert.equal(r.days[0].unlinkedCostItems, 0);
 });
 test('ページ途中の失敗と上限超え', async () => {
  const many = Array.from({length: 200001}, (_, i) => ({ id: i, posted_date: '2024-01-02T00:00:00Z' }));
@@ -94,4 +109,18 @@ test('注文日と Order の推定日、未結合と最新取引日', async () =
  // 期間より前の注文日の分は金額だけ。注文の数は期間内の注文日（B）だけ＝月ごとに読んでも二重に数えない
  assert.equal(r.days.find(d => d.date === '2023-12-31')?.orders, 0); assert.equal(r.days.find(d => d.date === '2023-11-19')?.orders, 0);
  assert.equal(r.days.find(d => d.date === '2024-01-02')?.orders, 1); assert.equal(r.coverage.orders, 1);
+});
+
+test('期間より前の注文日の返金は、数量・原価を数えず欠けの印も付けない', async () => {
+ const r = await readAmazonSales(client({
+  amazon_order_heads: [], amazon_order_head_items: [{ order_id: 'P', order_item_id: '1', sku: 's', quantity: 1 }],
+  sales_transactions: [
+   { id: 1, amazon_order_id: 'P', transaction_type: 'Order', stock_id: 5, amount: 100, posted_date: '2023-12-20T00:00:00Z' },
+   { id: 2, amazon_order_id: 'P', transaction_type: 'Refund', stock_id: 5, amount: -100, posted_date: '2024-01-02T00:00:00Z' },
+  ],
+  inbound_items: [{ id: 5, order_id: 'P', effective_unit_price: 40 }],
+ }), '2024-01-01', '2024-02-01');
+ const d = r.days.find(x => x.date === '2023-12-20')!;
+ assert.equal(d.refunds, -100); assert.equal(d.orders, 0); assert.equal(d.units, null); assert.equal(d.cost, null);
+ assert.equal(d.unlinkedCostItems, 0); assert.equal(d.complete.cost, true); assert.equal(r.coverage.costItems, 0);
 });
