@@ -30,7 +30,8 @@ test("監視結果で絞り込み、失敗時は全件出す", () => {
   const issues = buildIssues(data, []);
   const items = [
     { jan: "1", condition: "new", problem: "足りない", status: "30分以上", first_success_at: "2026-12-10T01:05:00Z" },
-    { jan: "1", condition: "used", problem: "足りない", status: "正常に戻った", first_success_at: "2026-12-10T01:05:00Z" },
+    { jan: "1", condition: "used", problem: "足りない", status: "正常に戻った", first_success_at: null },
+    { jan: "3", condition: "new", problem: "足りない", status: "監視できていません", first_success_at: null },
     { jan: "2", condition: "used", problem: "FBAの方が多い", status: "30分以上", first_success_at: "2026-12-10T01:05:00Z" },
     { jan: "2", condition: "new", problem: "足りない", status: "30分以上", first_success_at: "2026-12-10T01:05:00Z" },
   ];
@@ -39,7 +40,7 @@ test("監視結果で絞り込み、失敗時は全件出す", () => {
   assert.equal(result.issues[1].continuedAt, "10:05");
   assert.equal(result.hiddenCount, 1); // 00：FBAの方が多いだけの行は今までどおり直すことに出さない
   assert.equal(result.watchUnavailable, false);
-  for (const watch of [undefined, { ok: false, items }, { ok: true, items: null }, { ok: true, items: [{}] }, { ok: true, items: [{ ...items[0], status: "なぞ" }] }]) {
+  for (const watch of [undefined, { ok: false, items }, { ok: true, items: null }, { ok: true, items: [{}] }, { ok: true, items: [{ ...items[0], status: "なぞ" }] }, { ok: true, items: [{ ...items[0], first_success_at: null }] }]) {
     const fallback = filterIssuesByWatch(issues, watch);
     assert.deepEqual(fallback.issues, issues);
     assert.equal(fallback.watchUnavailable, true);
