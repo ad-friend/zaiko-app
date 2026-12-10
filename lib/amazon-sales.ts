@@ -214,7 +214,12 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
   }
   const refundIds = [...new Set([...refundGroups.values()].map(g => g.order_id).filter(Boolean))];
   const returnRows = await eachBatch(refundIds, batch => pages('returns', () => db.from('amazon_orders').select('id,amazon_order_id,sku,quantity,reconciliation_status').in('amazon_order_id', batch).order('amazon_order_id').order('id')));
+  // 同じ注文・SKU の返金が何日かに分かれたときは、返品の印と数量を最初の日だけに付ける（原価を二重に戻さない）
+  const firstDay = new Set<string>();
   const refundOrders = [...refundGroups.values()].sort((a, b) => a.date.localeCompare(b.date) || a.order_id.localeCompare(b.order_id) || a.sku.localeCompare(b.sku)).map(g => {
+    const once = JSON.stringify([g.order_id, g.sku]);
+    if (firstDay.has(once)) return { ...g, returned: false, returned_quantity: null };
+    firstDay.add(once);
     const returned = returnRows.filter(r => orderId(r.amazon_order_id) === g.order_id && key(r.reconciliation_status).toLowerCase() === 'returned');
     const sameSku = returned.filter(r => key(r.sku) === g.sku);
     const rows = g.sku && sameSku.length ? sameSku : (g.sku ? [] : returned);
