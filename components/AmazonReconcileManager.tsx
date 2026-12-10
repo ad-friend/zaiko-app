@@ -6,7 +6,7 @@ import OrderMirrorComparePanel from "@/components/OrderMirrorComparePanel";
 import ManualFinanceProcessModal, { type PendingFinanceGroupData } from "@/components/ManualFinanceProcessModal";
 import ReturnInspectionQueueSection from "@/components/ReturnInspectionQueueSection";
 import { consolidatedInternalNoteForEdit } from "@/lib/amazon-pending-finance-internal-note";
-import { normalizeOrderCondition } from "@/lib/amazon-condition-match";
+import { normalizeOrderCondition, normalizeStockCondition } from "@/lib/amazon-condition-match";
 
 type AmazonOrder = {
   /** amazon_orders の主キー（UUID 文字列） */
@@ -1259,6 +1259,8 @@ function ManualOrderCard({
   onCancellationExcluded?: (amazon_order_id: string) => void;
 }) {
   const [candidates, setCandidates] = useState<InboundCandidate[]>([]);
+  const [crossCandidates, setCrossCandidates] = useState<InboundCandidate[] | null>(null);
+  const [crossLoading, setCrossLoading] = useState(false);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1365,32 +1367,34 @@ function ManualOrderCard({
   const poolForMultiSlot = useCallback(
     (slotIndex: number) => {
       const extra = rescueExtraBySlot[slotIndex] ?? [];
-      const merged = mergeInboundById(candidates, extra);
+      const merged = mergeInboundById(mergeInboundById(candidates, extra), crossCandidates ?? []);
       const takenElsewhere = new Set<number>();
       multiSelected.forEach((id, j) => {
         if (j !== slotIndex && id != null) takenElsewhere.add(id);
       });
       return merged.filter((c) => !takenElsewhere.has(c.id) || multiSelected[slotIndex] === c.id);
     },
-    [candidates, rescueExtraBySlot, multiSelected]
+    [candidates, rescueExtraBySlot, multiSelected, crossCandidates]
   );
 
   const poolForSetSlot = useCallback(
     (slotIndex: number, wantJan: string) => {
+      const all = mergeInboundById(mergedCandidates, crossCandidates ?? []);
       const base =
         wantJan.length > 0
-          ? mergedCandidates.filter((c) => (c.jan_code ?? "").trim() === wantJan)
-          : mergedCandidates;
+          ? all.filter((c) => (c.jan_code ?? "").trim() === wantJan)
+          : all;
       const takenElsewhere = new Set<number>();
       multiSelected.forEach((id, j) => {
         if (j !== slotIndex && id != null) takenElsewhere.add(id);
       });
       return base.filter((c) => !takenElsewhere.has(c.id) || multiSelected[slotIndex] === c.id);
     },
-    [mergedCandidates, multiSelected]
+    [mergedCandidates, multiSelected, crossCandidates]
   );
 
   useEffect(() => {
+    setCrossCandidates(null);
     setRescueExtra([]);
     setRescueQuery("");
     setRescueError(null);
@@ -1438,13 +1442,13 @@ function ManualOrderCard({
 
   useEffect(() => {
     if (loadingCandidates) return;
-    const usable = new Set<number>(mergedCandidates.map((c) => c.id));
+    const usable = new Set<number>([...mergedCandidates, ...(crossCandidates ?? [])].map((c) => c.id));
     for (const list of Object.values(rescueExtraBySlot)) for (const c of list) usable.add(c.id);
     if (selectedId != null && !usable.has(selectedId)) setSelectedId(null);
     if (multiSelected.some((id) => id != null && !usable.has(id))) {
       setMultiSelected((prev) => prev.map((id) => (id != null && !usable.has(id) ? null : id)));
     }
-  }, [loadingCandidates, mergedCandidates, rescueExtraBySlot, selectedId, multiSelected]);
+  }, [loadingCandidates, mergedCandidates, rescueExtraBySlot, selectedId, multiSelected, crossCandidates]);
 
   const patchCondition = async (next: "New" | "Used") => {
     if (conditionSaving) return;
@@ -1581,10 +1585,24 @@ function ManualOrderCard({
 
   const rowUuidForPayload = resolveOrderRowIdString(order);
 
+  const searchCrossCondition = async () => {
+    setCrossLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ amazon_order_id: order.amazon_order_id, sku: order.sku, cross_condition: "1" });
+      if (rowUuidForPayload) params.set("order_row_id", rowUuidForPayload);
+      const res = await fetch(`/api/amazon/orders/candidates?${params}`);
+      if (!res.ok) throw new Error("区分違いの候補を取得できませんでした");
+      setCrossCandidates(await res.json());
+    } catch (e) { setError(e instanceof Error ? e.message : "検索に失敗しました"); }
+    finally { setCrossLoading(false); }
+  };
+
   const confirmSelection = async () => {
     if (!setMode && qty <= 1 && selectedId == null) return;
     setSubmitting(true);
     setError(null);
+    let corrected = false;
     try {
       const base: Record<string, unknown> = {
         amazon_order_id: order.amazon_order_id,
@@ -1617,6 +1635,23 @@ function ManualOrderCard({
         body = { ...base, inbound_item_id: selectedId as number };
       }
 
+      const ids = (body.inbound_item_ids as number[] | undefined) ?? [body.inbound_item_id as number];
+      const all = [...candidates, ...rescueExtra, ...Object.values(rescueExtraBySlot).flat(), ...(crossCandidates ?? [])];
+      const different = ids.map(id => all.find(c => c.id === id)).filter((c): c is InboundCandidate => !!c && !!orderCondNorm && !!normalizeStockCondition(c.condition_type) && normalizeStockCondition(c.condition_type) !== orderCondNorm);
+      for (const item of different) {
+        const from = normalizeStockCondition(item.condition_type) === "new" ? "新品" : "中古";
+        const to = orderCondNorm === "new" ? "新品" : "中古";
+        if (!window.confirm(`この在庫は${from}で登録されています。${to}に直して紐づけますか？`)) return;
+      }
+      for (const item of different) {
+        const correction = await fetch("/api/amazon/orders/correct-stock-condition", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amazon_order_id: order.amazon_order_id, sku: order.sku, order_row_id: rowUuidForPayload, inbound_item_id: item.id, expected_condition: item.condition_type }),
+        });
+        const result = await correction.json();
+        if (!correction.ok) throw new Error((result.error ?? "区分の修正に失敗しました") + "");
+        corrected = true;
+      }
       const res = await fetch("/api/amazon/reconcile/manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1637,7 +1672,7 @@ function ManualOrderCard({
       }
       onConfirmed();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "確定に失敗しました");
+      setError((e instanceof Error ? e.message : "確定に失敗しました") + (corrected ? "。修正済みの在庫の区分は直ったままです。" : ""));
     } finally {
       setSubmitting(false);
     }
@@ -1942,6 +1977,12 @@ function ManualOrderCard({
           )}
         </div>
 
+        {orderCondNorm && (
+          <div className="rounded-lg border border-violet-300 bg-violet-50 p-3 space-y-2">
+            <button type="button" disabled={crossLoading || submitting} onClick={() => void searchCrossCondition()} className="rounded bg-violet-700 px-3 py-2 text-xs text-white">{crossLoading ? "検索中…" : "登録の区分違いを探す"}</button>
+            {crossCandidates && (crossCandidates.length === 0 ? <p className="text-xs">区分違いの在庫はありません。</p> : <div className="space-y-1">{crossCandidates.map(c => <div key={c.id} className="text-xs"><span>{normalizeStockCondition(c.condition_type) === "new" ? "新品で登録" : "中古で登録"}：{formatInboundOptionLabel(c)}</span>{qty === 1 && !setMode && <button type="button" className="ml-2 underline" onClick={() => { setRescueExtra(prev => mergeInboundById(prev, [c])); setSelectedId(c.id); }}>選択</button>}</div>)}</div>)}
+          </div>
+        )}
         {loadingCandidates ? (
           <p className="text-xs font-medium text-slate-500">在庫候補を取得中…</p>
         ) : !isPerSlotRescue && mergedCandidates.length === 0 ? (

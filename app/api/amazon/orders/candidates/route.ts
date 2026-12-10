@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { normalizeOrderCondition, type NormalizedListingCondition } from "@/lib/amazon-condition-match";
+import { conditionTypeOrFilter } from "@/lib/amazon-candidate-condition";
 import { INBOUND_FILTER_SALABLE_FOR_ALLOCATION } from "@/lib/inbound-stock-status";
 import { applyUnattachedInboundFilter } from "@/lib/inventory-assembly";
 
@@ -16,12 +17,6 @@ function orderIdAvailabilityOr(amazonOrderId: string): string {
 }
 
 /** 在庫 condition_type: 英字は ilike で大小文字非区別、日本語は eq */
-function conditionTypeOrFilter(norm: NormalizedListingCondition): string {
-  if (norm === "new") {
-    return ["condition_type.ilike.new%", "condition_type.eq.新品"].join(",");
-  }
-  return ["condition_type.ilike.used%", "condition_type.eq.中古"].join(",");
-}
 
 type Row = {
   id: number;
@@ -47,6 +42,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const amazonOrderId = searchParams.get("amazon_order_id")?.trim() ?? "";
+    const crossCondition = searchParams.get("cross_condition") === "1";
     const sku = searchParams.get("sku")?.trim() ?? "";
     const janCode = searchParams.get("jan_code")?.trim() ?? "";
     const orderRowId = searchParams.get("order_row_id")?.trim() ?? "";
@@ -91,7 +87,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    if (orderRowFound && condNorm === null) {
+    if ((orderRowFound && condNorm === null) || (crossCondition && (!orderRowFound || !condNorm))) {
       return NextResponse.json([]);
     }
 
@@ -103,7 +99,7 @@ export async function GET(request: NextRequest) {
         q = q.or('order_id.is.null,order_id.eq.""');
       }
       if (condNorm) {
-        q = q.or(conditionTypeOrFilter(condNorm));
+        q = q.or(conditionTypeOrFilter(crossCondition ? (condNorm === "new" ? "used" : "new") : condNorm));
       }
       return q.order("created_at", { ascending: true });
     };
