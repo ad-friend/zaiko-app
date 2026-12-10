@@ -4,7 +4,7 @@ import { parseAmazonSalesRange } from './amazon-sales-range';
 export class AmazonSalesRangeTooLargeError extends Error {
   constructor() { super('読み取り行数の上限を超えました。範囲を狭めてください。'); this.name = 'AmazonSalesRangeTooLargeError'; }
 }
-export type AmazonSalesStage = 'heads' | 'items' | 'transactions' | 'posted' | 'prior' | 'stocks' | 'returns' | 'unknown';
+export type AmazonSalesStage = 'heads' | 'items' | 'transactions' | 'posted' | 'prior' | 'stocks' | 'unknown';
 export class AmazonSalesReadError extends Error {
   readonly code: string;
   readonly hint_kind: string;
@@ -37,16 +37,6 @@ type Row = Record<string, unknown>;
 const number = (v: unknown): number | null => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 const day = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v) + 9 * 3600000).toISOString().slice(0, 10) : null;
 const key = (v: unknown) => v == null ? '' : String(v);
-const ITEM_REFUND = new Set(['principal', 'tax', 'shippingcharge', 'shippingtax', 'giftwrap', 'giftwraptax', 'giftwrapcharge']);
-/** 返金の取引を、商品代（item）・手数料（fees）・それ以外（other）に分ける。 */
-export function refundPart(t: Row): 'item' | 'fees' | 'other' {
-  const description = key(t.amount_description).replace(/\s/g, '').toLowerCase(), type = key(t.amount_type).toLowerCase();
-  if (description === 'restockingfee') return 'other';
-  if (ITEM_REFUND.has(description)) return 'item';
-  if (type.includes('fee')) return 'fees';
-  if (type === 'charge' || type === 'itemprice') return 'item';
-  return 'other';
-}
 
 /** SELECT のみ。未結合取引は期間内の posted_date を基準に数える。 */
 export async function readAmazonSales(db: SupabaseClient, from: string, to: string) {
@@ -200,26 +190,5 @@ export async function readAmazonSales(db: SupabaseClient, from: string, to: stri
     refundDays.set(d, (refundDays.get(d) ?? 0) + n);
   }
   const refundsByPostedDay = [...refundDays].sort(([a], [b]) => a < b ? -1 : 1).map(([date, amount]) => ({ date, amount }));
-  // M-03 v173/v174：返金を「返金された日×注文×SKU」でまとめた一覧（02 が返金の月に売上・手数料・原価を戻すため）。読むだけ。
-  // item＝商品代・税・送料の返金、fees＝手数料の戻りなど、other＝それ以外（返品の手数料など）。同じ日の item＋fees＋other は refundsByPostedDay と同じ。
-  const refundGroups = new Map<string, { date: string; order_id: string; sku: string; item: number; fees: number; other: number }>();
-  for (const t of txs) {
-    if (t.transaction_type !== 'Refund') continue;
-    const d = day(key(t.posted_date)), n = number(t.amount);
-    if (!d || d < from || d >= to || n === null) continue;
-    const k = JSON.stringify([d, orderId(t.amazon_order_id), key(t.sku)]);
-    let g = refundGroups.get(k);
-    if (!g) { g = { date: d, order_id: orderId(t.amazon_order_id), sku: key(t.sku), item: 0, fees: 0, other: 0 }; refundGroups.set(k, g); }
-    g[refundPart(t)] += n;
-  }
-  const refundIds = [...new Set([...refundGroups.values()].map(g => g.order_id).filter(Boolean))];
-  const returnRows = await eachBatch(refundIds, batch => pages('returns', () => db.from('amazon_orders').select('id,amazon_order_id,sku,quantity,reconciliation_status').in('amazon_order_id', batch).order('amazon_order_id').order('id')));
-  const refundOrders = [...refundGroups.values()].sort((a, b) => a.date.localeCompare(b.date) || a.order_id.localeCompare(b.order_id) || a.sku.localeCompare(b.sku)).map(g => {
-    const returned = returnRows.filter(r => orderId(r.amazon_order_id) === g.order_id && key(r.reconciliation_status).toLowerCase() === 'returned');
-    const sameSku = returned.filter(r => key(r.sku) === g.sku);
-    const rows = g.sku && sameSku.length ? sameSku : (g.sku ? [] : returned);
-    const quantity = rows.reduce((n, r) => n + (number(r.quantity) ?? 0), 0);
-    return { ...g, returned: returned.length > 0, returned_quantity: rows.length ? quantity : null };
-  });
-  return { version: 1, days, months, refundsByPostedDay, refundOrders, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems, costItems, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
+  return { version: 1, days, months, refundsByPostedDay, coverage: { oldest: days[0]?.date ?? null, newest: days[days.length - 1]?.date ?? null, missingMonths, unlinkedTransactions, unlinkedTransactionsBasis: 'posted_date の期間内で注文日を決められない取引', ...transactionCoverage, linkedOrders: ordersWithTx.size, orders: ids.filter(id => { const d = dates.get(id); return !!d && d >= from && d < to; }).length, linkedCostItems, costItems, months: months.map(m => ({ month: m.date, complete: m.complete })) } };
 }
