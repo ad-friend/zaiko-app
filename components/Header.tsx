@@ -11,7 +11,6 @@ const navItems = [
   { href: "/history", label: "在庫一覧", icon: History },
   { href: "/parts", label: "パーツ在庫", icon: Wrench },
   { href: "/amazon-reconcile", label: "Amazon消込", icon: PackageCheck },
-  { href: "/sellable-stock", label: "売れる数", icon: PackageCheck },
   { href: "/suppliers", label: "仕入先管理", icon: Users },
   { href: "/products", label: "商品マスタ", icon: Database },
   { href: "/parts-catalog", label: "パーツマスタ", icon: BookMarked },
