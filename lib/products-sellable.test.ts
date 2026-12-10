@@ -39,7 +39,7 @@ test("監視結果で絞り込み、失敗時は全件出す", () => {
   assert.equal(result.issues[1].continuedAt, "10:05");
   assert.equal(result.hiddenCount, 1); // 00：FBAの方が多いだけの行は今までどおり直すことに出さない
   assert.equal(result.watchUnavailable, false);
-  for (const watch of [undefined, { ok: false, items }, { ok: true, items: null }, { ok: true, items: [{}] }]) {
+  for (const watch of [undefined, { ok: false, items }, { ok: true, items: null }, { ok: true, items: [{}] }, { ok: true, items: [{ ...items[0], status: "なぞ" }] }]) {
     const fallback = filterIssuesByWatch(issues, watch);
     assert.deepEqual(fallback.issues, issues);
     assert.equal(fallback.watchUnavailable, true);

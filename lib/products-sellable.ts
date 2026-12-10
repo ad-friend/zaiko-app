@@ -25,12 +25,14 @@ export function buildIssues(data: Result, products: { jan_code: string; product_
   return issues;
 }
 
+const WATCH_STATUSES = ["監視中", "30分以上", "正常に戻った", "監視できていません"];
+
 export function filterIssuesByWatch(issues: Issue[], watch: unknown) {
   const unavailable = { issues, hiddenCount: 0, watchUnavailable: true };
   if (!watch || typeof watch !== "object" || !("ok" in watch) || watch.ok !== true || !("items" in watch) || !Array.isArray(watch.items)) return unavailable;
   const entries = watch.items as unknown[];
   if (!entries.every((x): x is { jan: string; condition: "new" | "used"; problem: string; status: string; first_success_at: string } =>
-    !!x && typeof x === "object" && "jan" in x && typeof x.jan === "string" && "condition" in x && (x.condition === "new" || x.condition === "used") && "problem" in x && (x.problem === "足りない" || x.problem === "FBAの方が多い") && "status" in x && typeof x.status === "string" && "first_success_at" in x && typeof x.first_success_at === "string" && !Number.isNaN(Date.parse(x.first_success_at)))) return unavailable;
+    !!x && typeof x === "object" && "jan" in x && typeof x.jan === "string" && "condition" in x && (x.condition === "new" || x.condition === "used") && "problem" in x && (x.problem === "足りない" || x.problem === "FBAの方が多い") && "status" in x && typeof x.status === "string" && WATCH_STATUSES.includes(x.status) && "first_success_at" in x && typeof x.first_success_at === "string" && !Number.isNaN(Date.parse(x.first_success_at)))) return unavailable;
   let hiddenCount = 0;
   const visible = issues.flatMap(issue => {
     if (issue.kind !== "足りない" && issue.kind !== "FBAの方が多い") return [issue];
