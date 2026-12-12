@@ -206,6 +206,7 @@ function flattenShipmentEvents(list: ShipmentEvent[] | undefined, transactionTyp
   if (!Array.isArray(list)) return rows;
   let rowIndex = 0;
   list.forEach((ev, eventIndex) => {
+    const eventStart = rows.length;
     const orderId = ev.AmazonOrderId?.trim() ?? null;
     const posted = postedDateForShipmentEvent(ev);
     if (!posted) return;
@@ -333,6 +334,16 @@ function flattenShipmentEvents(list: ShipmentEvent[] | undefined, transactionTyp
           dedupe_slot: 0,
         });
       }
+    }
+    // 同じ出来事の中で、canonical 後の印が同じ行に 0,1,2… の番号を付ける（1個目は今と同じ印。M-03 11）
+    const counts = new Map<string, number>();
+    for (let i = eventStart; i < rows.length; i += 1) {
+      const row = rows[i];
+      const canonical = applyCanonicalToSalesTransactionRowForApi(row);
+      const key = computeSalesTransactionIdempotencyKey({ ...canonical, dedupe_slot: 0 });
+      const slot = counts.get(key) ?? 0;
+      row.dedupe_slot = slot;
+      counts.set(key, slot + 1);
     }
   });
   return rows;

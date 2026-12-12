@@ -1,0 +1,397 @@
+{
+ "payload": {
+  "FinancialEvents": {
+   "ShipmentEventList": [
+    {
+     "AmazonOrderId": "249-0151343-6664605",
+     "SellerOrderId": "249-0151343-6664605",
+     "MarketplaceName": "Amazon.co.jp",
+     "PostedDate": "2026-05-30T18:31:17Z",
+     "ShipmentItemList": [
+      {
+       "SellerSKU": "TL-THGO-6YXI",
+       "OrderItemId": "14813459611365",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 3618
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 362
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 76
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 8
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -420
+         }
+        },
+        {
+         "FeeType": "Commission",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -2671
+         }
+        },
+        {
+         "FeeType": "FixedClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "GiftwrapChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "ShippingChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "VariableClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "PromotionList": [
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -76
+         }
+        },
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -8
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -40
+       }
+      },
+      {
+       "SellerSKU": "TL-THGO-6YXI",
+       "OrderItemId": "14813459611365",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 3618
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 362
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 76
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 8
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -420
+         }
+        }
+       ],
+       "PromotionList": [
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -76
+         }
+        },
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -8
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -40
+       }
+      },
+      {
+       "SellerSKU": "TL-THGO-6YXI",
+       "OrderItemId": "14813459611365",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 3618
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 362
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 76
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 7
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -420
+         }
+        }
+       ],
+       "PromotionList": [
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -76
+         }
+        },
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -7
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -40
+       }
+      },
+      {
+       "SellerSKU": "TL-THGO-6YXI",
+       "OrderItemId": "14813459611365",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 3618
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 362
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 75
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 7
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -420
+         }
+        }
+       ],
+       "PromotionList": [
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -75
+         }
+        },
+        {
+         "PromotionType": "PromotionMetaDataDefinitionValue",
+         "PromotionAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -7
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -40
+       }
+      }
+     ]
+    }
+   ],
+   "ShipmentSettleEventList": [],
+   "RefundEventList": [],
+   "GuaranteeClaimEventList": [],
+   "ChargebackEventList": [],
+   "PayWithAmazonEventList": [],
+   "ServiceProviderCreditEventList": [],
+   "RetrochargeEventList": [],
+   "RentalTransactionEventList": [],
+   "PerformanceBondRefundEventList": [],
+   "ProductAdsPaymentEventList": [],
+   "ServiceFeeEventList": [],
+   "SellerDealPaymentEventList": [],
+   "DebtRecoveryEventList": [],
+   "LoanServicingEventList": [],
+   "AdjustmentEventList": [],
+   "SAFETReimbursementEventList": [],
+   "SellerReviewEnrollmentPaymentEventList": [],
+   "FBALiquidationEventList": [],
+   "CouponPaymentEventList": [],
+   "ImagingServicesFeeEventList": [],
+   "NetworkComminglingTransactionEventList": [],
+   "AffordabilityExpenseEventList": [],
+   "AffordabilityExpenseReversalEventList": [],
+   "RemovalShipmentEventList": [],
+   "RemovalShipmentAdjustmentEventList": [],
+   "TrialShipmentEventList": [],
+   "TDSReimbursementEventList": [],
+   "AdhocDisbursementEventList": [],
+   "TaxWithholdingEventList": [],
+   "ChargeRefundEventList": [],
+   "FailedAdhocDisbursementEventList": [],
+   "ValueAddedServiceChargeEventList": [],
+   "CapacityReservationBillingEventList": [],
+   "EBTRefundReimbursementOnlyEventList": []
+  }
+ }
+}

@@ -1,0 +1,619 @@
+{
+ "payload": {
+  "FinancialEvents": {
+   "ShipmentEventList": [
+    {
+     "AmazonOrderId": "250-0093615-8681400",
+     "SellerOrderId": "250-0093615-8681400",
+     "MarketplaceName": "Amazon.co.jp",
+     "PostedDate": "2026-12-04T13:57:45Z",
+     "ShipmentItemList": [
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6546
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 655
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        },
+        {
+         "FeeType": "Commission",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -7247
+         }
+        },
+        {
+         "FeeType": "FixedClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "GiftwrapChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "ShippingChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "VariableClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6545
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 654
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6546
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 655
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6546
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 655
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6545
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 654
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeList": [
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6545
+         }
+        },
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 654
+         }
+        },
+        {
+         "ChargeType": "GiftWrap",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "GiftWrapTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingCharge",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "ChargeType": "ShippingTax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "ItemFeeList": [
+        {
+         "FeeType": "FBAPerUnitFulfillmentFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -425
+         }
+        }
+       ],
+       "CostOfPointsGranted": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": -72
+       }
+      }
+     ]
+    }
+   ],
+   "ShipmentSettleEventList": [],
+   "RefundEventList": [
+    {
+     "AmazonOrderId": "250-0093615-8681400",
+     "SellerOrderId": "250-0093615-8681400",
+     "MarketplaceName": "Amazon.co.jp",
+     "PostedDate": "2026-12-04T02:07:36Z",
+     "ShipmentItemAdjustmentList": [
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderAdjustmentItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeAdjustmentList": [
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -654
+         }
+        },
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -6546
+         }
+        }
+       ],
+       "ItemFeeAdjustmentList": [
+        {
+         "FeeType": "Commission",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 6039
+         }
+        },
+        {
+         "FeeType": "FixedClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "GiftwrapChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "RefundCommission",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -550
+         }
+        },
+        {
+         "FeeType": "ShippingChargeback",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        },
+        {
+         "FeeType": "VariableClosingFee",
+         "FeeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": 0
+         }
+        }
+       ],
+       "CostOfPointsReturned": {
+        "CurrencyCode": "JPY",
+        "CurrencyAmount": 360
+       }
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderAdjustmentItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeAdjustmentList": [
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -654
+         }
+        },
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -6546
+         }
+        }
+       ]
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderAdjustmentItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeAdjustmentList": [
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -654
+         }
+        },
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -6546
+         }
+        }
+       ]
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderAdjustmentItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeAdjustmentList": [
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -655
+         }
+        },
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -6545
+         }
+        }
+       ]
+      },
+      {
+       "SellerSKU": "pr_1316561_F_20251113_33805597_0001",
+       "OrderAdjustmentItemId": "16660290055085",
+       "QuantityShipped": 1,
+       "ItemChargeAdjustmentList": [
+        {
+         "ChargeType": "Tax",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -655
+         }
+        },
+        {
+         "ChargeType": "Principal",
+         "ChargeAmount": {
+          "CurrencyCode": "JPY",
+          "CurrencyAmount": -6545
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "GuaranteeClaimEventList": [],
+   "ChargebackEventList": [],
+   "PayWithAmazonEventList": [],
+   "ServiceProviderCreditEventList": [],
+   "RetrochargeEventList": [],
+   "RentalTransactionEventList": [],
+   "PerformanceBondRefundEventList": [],
+   "ProductAdsPaymentEventList": [],
+   "ServiceFeeEventList": [],
+   "SellerDealPaymentEventList": [],
+   "DebtRecoveryEventList": [],
+   "LoanServicingEventList": [],
+   "AdjustmentEventList": [],
+   "SAFETReimbursementEventList": [],
+   "SellerReviewEnrollmentPaymentEventList": [],
+   "FBALiquidationEventList": [],
+   "CouponPaymentEventList": [],
+   "ImagingServicesFeeEventList": [],
+   "NetworkComminglingTransactionEventList": [],
+   "AffordabilityExpenseEventList": [],
+   "AffordabilityExpenseReversalEventList": [],
+   "RemovalShipmentEventList": [],
+   "RemovalShipmentAdjustmentEventList": [],
+   "TrialShipmentEventList": [],
+   "TDSReimbursementEventList": [],
+   "AdhocDisbursementEventList": [],
+   "TaxWithholdingEventList": [],
+   "ChargeRefundEventList": [],
+   "FailedAdhocDisbursementEventList": [],
+   "ValueAddedServiceChargeEventList": [],
+   "CapacityReservationBillingEventList": [],
+   "EBTRefundReimbursementOnlyEventList": []
+  }
+ }
+}
