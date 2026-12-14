@@ -50,14 +50,23 @@ for (const file of files) test(`fixture ${file}`, () => {
           const x = expected[k] ?? [0, 0]; x[0]++; x[1] += amount; expected[k] = x;
         }
       }
+      // M-03 v223：割引（PromotionList・PromotionAdjustmentList）は Amazon の符号のまま1件1行
+      const promos = [...((item as { PromotionList?: unknown[] }).PromotionList ?? []), ...((item as { PromotionAdjustmentList?: unknown[] }).PromotionAdjustmentList ?? [])] as Array<{ PromotionType?: string; PromotionAmount?: { CurrencyAmount?: number } }>;
+      for (const p of promos) {
+        const raw = p.PromotionAmount?.CurrencyAmount;
+        if (raw == null) continue;
+        const k = JSON.stringify([ev.AmazonOrderId?.trim() ?? null, type, 'Promotion', p.PromotionType?.trim() ?? null]);
+        const x = expected[k] ?? [0, 0]; x[0]++; x[1] += Number(raw); expected[k] = x;
+      }
     }
   }
   assert.deepEqual(agg(rows), expected);
-  assert.deepEqual(agg(rows), agg(before));
+  const notPromo = rows.filter(r => r.amount_type !== 'Promotion');
+  assert.deepEqual(agg(notPromo), agg(before));
   assert.equal(new Set(keys(rows)).size, rows.length);
   assert.deepEqual(keys(rows), keys(current.financialEventsPayloadToRows(events)));
-  assert.deepEqual(keys(rows.filter(r => !r.dedupe_slot)), [...new Set(keys(before))].sort());
-  if (file.includes('503-441')) assert.deepEqual(keys(rows), keys(before));
+  assert.deepEqual(keys(notPromo.filter(r => !r.dedupe_slot)), [...new Set(keys(before))].sort());
+  if (file.includes('503-441')) assert.deepEqual(keys(notPromo), keys(before));
   const split = [...(events.ShipmentEventList ?? []).map(e => ({ ShipmentEventList: [e] })), ...(events.RefundEventList ?? []).map(e => ({ RefundEventList: [e] }))];
   assert.deepEqual(keys(rows), keys(split.reverse().flatMap(e => current.financialEventsPayloadToRows(e))));
   if (file.includes('250-009')) assert.equal(computeSuggestedRefundQty(rows.filter(r => r.transaction_type === 'Refund')), 5);

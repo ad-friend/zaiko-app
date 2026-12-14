@@ -13,7 +13,7 @@ const ORDER_ID_BATCH = 80;
 /** Charge / その他プラットフォームの売上行 */
 const REVENUE_AMOUNT_TYPES = new Set(["Charge", "Sell"]);
 /** 手数料・調整（DB上は多くがマイナス） */
-const FEE_LIKE_AMOUNT_TYPES = new Set(["Fee", "FeeAdjustment", "ChargeAdjustment"]);
+const FEE_LIKE_AMOUNT_TYPES = new Set(["Fee", "FeeAdjustment", "ChargeAdjustment", "Promotion"]);
 
 export class DashboardReadError extends Error {
   readonly code: string;

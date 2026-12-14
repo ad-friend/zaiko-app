@@ -15,12 +15,15 @@ const ORIGINAL_DEDUPE_CHUNK = 500;
 export type Currency = { CurrencyCode?: string; CurrencyAmount?: number };
 type ChargeComponent = { ChargeType?: string; ChargeAmount?: Currency };
 type FeeComponent = { FeeType?: string; FeeAmount?: Currency };
+type PromotionComponent = { PromotionType?: string; PromotionId?: string; PromotionAmount?: Currency };
 type ShipmentItem = {
   SellerSKU?: string;
   ItemChargeList?: ChargeComponent[];
   ItemFeeList?: FeeComponent[];
   ItemChargeAdjustmentList?: ChargeComponent[];
   ItemFeeAdjustmentList?: FeeComponent[];
+  PromotionList?: PromotionComponent[];
+  PromotionAdjustmentList?: PromotionComponent[];
 };
 type ShipmentEvent = {
   AmazonOrderId?: string;
@@ -207,12 +210,25 @@ function flattenShipmentEvents(list: ShipmentEvent[] | undefined, transactionTyp
   let rowIndex = 0;
   list.forEach((ev, eventIndex) => {
     const eventStart = rows.length;
+    const promotions: SalesTransactionRow[] = [];
     const orderId = ev.AmazonOrderId?.trim() ?? null;
     const posted = postedDateForShipmentEvent(ev);
     if (!posted) return;
     const items = lineItemsFromShipmentEvent(ev);
     for (const item of items) {
       const sku = item.SellerSKU?.trim() ?? null;
+      for (const p of [...(item.PromotionList ?? []), ...(item.PromotionAdjustmentList ?? [])]) {
+        const amount = toAmountMaybe(p.PromotionAmount);
+        if (amount == null) continue;
+        const description = p.PromotionType?.trim() ?? null;
+        promotions.push({
+          amazon_order_id: orderId, sku, transaction_type: transactionType,
+          amount_type: "Promotion", amount_description: description, amount,
+          posted_date: posted,
+          amazon_event_hash: buildEventHash(orderId, transactionType, "Promotion", description, amount, posted, eventIndex, promotions.length),
+          item_quantity: 1, finance_line_group_id: null, needs_quantity_review: false, dedupe_slot: 0,
+        });
+      }
       const charges = item.ItemChargeList ?? [];
       const fees = item.ItemFeeList ?? [];
       for (const c of charges) {
@@ -335,6 +351,7 @@ function flattenShipmentEvents(list: ShipmentEvent[] | undefined, transactionTyp
         });
       }
     }
+    rows.push(...promotions);
     // 同じ出来事の中で、canonical 後の印が同じ行に 0,1,2… の番号を付ける（1個目は今と同じ印。M-03 11）
     const counts = new Map<string, number>();
     for (let i = eventStart; i < rows.length; i += 1) {
@@ -991,15 +1008,18 @@ export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[])
 
   let inserted = 0;
   let skipped = 0;
-  for (let i = 0; i < insertPayload.length; i += ORIGINAL_DEDUPE_CHUNK) {
-    const originalChunk = dedupeUpsertChunkByIdempotencyKey(insertPayload.slice(i, i + ORIGINAL_DEDUPE_CHUNK));
+  for (const isPromotion of [false, true]) {
+  const payload = insertPayload.filter((row) => (row.amount_type === "Promotion") === isPromotion)
+    .map((row) => isPromotion ? { ...row, status: "reconciled" } : row);
+  for (let i = 0; i < payload.length; i += ORIGINAL_DEDUPE_CHUNK) {
+    const originalChunk = dedupeUpsertChunkByIdempotencyKey(payload.slice(i, i + ORIGINAL_DEDUPE_CHUNK));
     for (let j = 0; j < originalChunk.length; j += UPSERT_CHUNK) {
     const chunk = originalChunk.slice(j, j + UPSERT_CHUNK);
     const { data, error } = await supabase
       .from("sales_transactions")
       .upsert(chunk, {
         onConflict: "idempotency_key",
-        ignoreDuplicates: false,
+        ignoreDuplicates: isPromotion,
       })
       .select("id");
 
@@ -1014,6 +1034,7 @@ export async function upsertSalesTransactionRows(allRows: SalesTransactionRow[])
     inserted += insertedInChunk;
     skipped += chunk.length - insertedInChunk;
     }
+  }
   }
   const keys = [...new Set(insertPayload.map((row) => row.idempotency_key))];
   let verifyFound = 0;

@@ -45,6 +45,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "refund_qty が不正です。" }, { status: 400 });
     }
 
+    const { data: promotions, error: promotionError } = await supabase
+      .from("sales_transactions").select("id").in("id", salesTransactionIds)
+      .eq("amount_type", "Promotion").limit(1);
+    if (promotionError) throw promotionError;
+    if (promotions?.length) {
+      return NextResponse.json({ error: "Promotion の明細は返金処理の対象にできません。" }, { status: 400 });
+    }
+
     if (refundQty === 0) {
       // 仕様固定: refund_qty=0 は在庫更新せず、財務の消込のみ
       await markSalesTransactionsReconciled(salesTransactionIds);

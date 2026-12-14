@@ -79,6 +79,7 @@ export async function POST(request: NextRequest) {
       .from("sales_transactions")
       .select("posted_date")
       .eq("amazon_order_id", groupId)
+      .or("amount_type.is.null,amount_type.neq.Promotion")
       .is("stock_id", null);
 
     if (txFetchErr) throw txFetchErr;
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest) {
       .from("sales_transactions")
       .update({ stock_id: stockId, unit_cost: unitCost })
       .eq("amazon_order_id", groupId)
+      .or("amount_type.is.null,amount_type.neq.Promotion")
       .is("stock_id", null);
 
     if (updateTxErr) throw updateTxErr;
