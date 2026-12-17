@@ -152,7 +152,6 @@ function validate(
   rows.forEach((r, i) => {
     if (inboundMode === "part" || r.itemKind === "part") {
       if (!r.partCode.trim()) missing.push(`商品リスト 行${i + 1} の「パーツコード」`);
-      if (!r.productName.trim()) missing.push(`商品リスト 行${i + 1} の「正式名称」`);
     } else {
       if (!r.jan.trim()) missing.push(`商品リスト 行${i + 1} の「JAN」`);
     }
@@ -798,12 +797,48 @@ export default function InboundPage() {
         isMaster: true,
       };
       lastAddedIdRef.current = newRow.id;
-      setRows((prev) => [...prev, newRow]);
+      setRows((prev) => {
+        const emptyIndex = pending ? prev.findIndex((row) => !row.partCode.trim()) : -1;
+        if (emptyIndex < 0) return [...prev, newRow];
+        return prev.map((row, index) => index === emptyIndex
+          ? { ...row, partCode: newRow.partCode, productName: newRow.productName, brand: newRow.brand, isMaster: true }
+          : row);
+      });
     } catch (e) {
       alert(e instanceof Error ? e.message : "パーツマスタの参照に失敗しました");
     } finally {
       setPartLookupBusy(null);
       setTimeout(() => janInputRef.current?.focus(), 50);
+    }
+  }, [pending]);
+
+  const partRowLookupsRef = useRef(new Map<string, string>());
+  const handlePartRowLookup = useCallback(async (rowId: string, rawCode: string) => {
+    const code = rawCode.trim().toUpperCase().replace(/\s+/g, "-");
+    if (!code || partRowLookupsRef.current.get(rowId) === code) return;
+    partRowLookupsRef.current.set(rowId, code);
+    try {
+      const res = await fetch(`/api/parts-catalog?code=${encodeURIComponent(code)}`);
+      const data = await res.json();
+      if (partRowLookupsRef.current.get(rowId) !== code) return;
+      if (!res.ok) {
+        alert(data.error || "パーツマスタの参照に失敗しました");
+        return;
+      }
+      if (!data || !data.code) {
+        alert(`パーツコード「${code}」はマスタ未登録です。先に「パーツマスタ」で正式名称を登録してください。`);
+        return;
+      }
+      setRows((prev) => prev.map((row) => row.id === rowId && !row.isMaster &&
+        row.partCode.trim().toUpperCase().replace(/\s+/g, "-") === code
+        ? { ...row, partCode: String(data.code), productName: String(data.name ?? ""), brand: data.brand != null ? String(data.brand) : "", isMaster: true }
+        : row));
+    } catch (e) {
+      if (partRowLookupsRef.current.get(rowId) === code) {
+        alert(e instanceof Error ? e.message : "パーツマスタの参照に失敗しました");
+      }
+    } finally {
+      if (partRowLookupsRef.current.get(rowId) === code) partRowLookupsRef.current.delete(rowId);
     }
   }, []);
 
@@ -824,7 +859,18 @@ export default function InboundPage() {
 
     setIsSubmitting(true);
     try {
-        const expandedItems = rows.flatMap(row => {
+        const resolvedRows = await Promise.all(rows.map(async (row) => {
+            if (inboundMode !== "part" && row.itemKind !== "part") return row;
+            const code = row.partCode.trim().toUpperCase().replace(/\s+/g, "-");
+            if (!code) throw new Error("パーツコードを入力してください");
+            const res = await fetch(`/api/parts-catalog?code=${encodeURIComponent(code)}`);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "パーツマスタの参照に失敗しました");
+            if (!data?.code) throw new Error(`パーツコード「${code}」はマスタ未登録です。先にパーツマスタで登録してください。`);
+            return { ...row, partCode: String(data.code), productName: String(data.name ?? ""), brand: data.brand != null ? String(data.brand) : "" };
+        }));
+        setRows(resolvedRows);
+        const expandedItems = resolvedRows.flatMap(row => {
             const items = [];
             const effectivePrice = calcEffectiveUnitPrice(row, totalNum, headerInfo, rows);
             for (let i = 0; i < row.quantity; i++) {
@@ -1236,6 +1282,13 @@ export default function InboundPage() {
                       type="button"
                       onClick={() => {
                         if (inboundMode === "product") return;
+                        if (pending) {
+                          setInboundMode("product");
+                          setRows((prev) => prev.map((row) => ({
+                            ...row, isMaster: undefined, itemKind: "product", partCode: "",
+                          })));
+                          return;
+                        }
                         if (rows.length > 0 && !confirm("モードを切替えるとリストをクリアします。よろしいですか？")) return;
                         setInboundMode("product");
                         setRows([]);
@@ -1250,6 +1303,14 @@ export default function InboundPage() {
                       disabled={!!bagRun}
                       onClick={() => {
                         if (inboundMode === "part") return;
+                        if (pending) {
+                          if (!confirm("入庫待ちの行をパーツの行に切り替えます。パーツコードを入れてください。よろしいですか？")) return;
+                          setInboundMode("part");
+                          setRows((prev) => prev.map((row) => ({
+                            ...row, isMaster: undefined, itemKind: "part", partCode: "", jan: "", asin: null,
+                          })));
+                          return;
+                        }
                         if (rows.length > 0 && !confirm("モードを切替えるとリストをクリアします。よろしいですか？")) return;
                         setInboundMode("part");
                         setRows([]);
@@ -1378,7 +1439,7 @@ export default function InboundPage() {
                         // 🌟 追加: その行のエラーチェック（枠線を赤くするため）
                         const isJanMissing =
                           inboundMode === "part" || row.itemKind === "part"
-                            ? !row.partCode.trim() || !row.productName.trim()
+                            ? !row.partCode.trim()
                             : !row.jan.trim();
                         const isPriceMissing = row.basePrice <= 0 && !row.fixedUnitPrice;
 
@@ -1388,13 +1449,28 @@ export default function InboundPage() {
                               <div className="space-y-2">
                                 <div className="relative">
                                     {inboundMode === "part" || row.itemKind === "part" ? (
+                                    <div className="flex items-center gap-1">
                                     <input
                                     value={row.partCode}
-                                    onChange={(e) => updateRow(row.id, { partCode: e.target.value.toUpperCase() })}
+                                    onChange={(e) => {
+                                      partRowLookupsRef.current.delete(row.id);
+                                      updateRow(row.id, { partCode: e.target.value.toUpperCase() });
+                                    }}
+                                    onBlur={(e) => { void handlePartRowLookup(row.id, e.target.value); }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        void handlePartRowLookup(row.id, e.currentTarget.value);
+                                      }
+                                    }}
                                     className={`${inputClass} w-full font-mono text-sm h-9 shadow-sm ${isJanMissing ? "border-red-400 focus-visible:ring-red-200" : ""}`}
                                     placeholder="パーツコード"
                                     disabled={row.isMaster}
                                     />
+                                    {row.isMaster && (
+                                      <button type="button" aria-label="パーツコードを外す" className="text-slate-500 hover:text-red-600" onClick={() => updateRow(row.id, { partCode: "", isMaster: undefined })}>×</button>
+                                    )}
+                                    </div>
                                     ) : (
                                     <input
                                     value={row.jan}
