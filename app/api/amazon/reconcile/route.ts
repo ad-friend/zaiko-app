@@ -3,6 +3,7 @@
  * - pending かつ (jan_code IS NULL OR condition_id IS NULL) を最大20件取得し、SP で JAN・condition・ASIN を補完（products は既存 JAN の asin のみ UPDATE）
  * - 続けて pending を最大20件マッチング（sku_mappings セット・コンディション正規化・Used 安全装置・引き当て時は order_id のみ。settled_at は本消込まで NULL）
  */
+import { allocateDuplicateOrder } from "@/lib/amazon-duplicate-allocation";
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
@@ -217,11 +218,43 @@ export async function POST() {
     let completed = 0;
     let manualRequired = 0;
     let skippedUsedSafety = 0;
+    const manualReasons: Array<{ order_id: string; reason: string }> = [];
 
     for (const order of pendingOrders) {
       const orderId = order.amazon_order_id;
       const orderQty = Math.max(1, Number(order.quantity) || 1);
       const sku = String(order.sku ?? "").trim();
+
+      // 同一 SKU の複数行は、行ごとの在庫割当を区別できない。
+      // 原子的な不足分の取得が用意できるまで、総数だけで復元しない。
+      const { data: orderLines, error: orderLinesErr } = await supabase
+        .from("amazon_orders")
+        .select("sku, quantity, reconciliation_status, jan_code, condition_id")
+        .eq("amazon_order_id", orderId);
+      if (orderLinesErr) throw orderLinesErr;
+      const counts = new Map<string, number>();
+      for (const line of orderLines ?? []) {
+        const status = String(line.reconciliation_status ?? "").trim().toLowerCase();
+        if (["canceled", "cancelled", "returned"].includes(status)) continue;
+        const lineSku = String(line.sku ?? "").trim();
+        if (lineSku) counts.set(lineSku, (counts.get(lineSku) ?? 0) + 1);
+      }
+      if ([...counts.values()].some((count) => count >= 2)) {
+        let result: { ok: boolean; reason: string };
+        try {
+          result = await allocateDuplicateOrder(supabase, orderId, orderLines ?? []);
+        } catch (e) {
+          result = { ok: false, reason: `同じSKUの複数行の引当で失敗: ${e instanceof Error ? e.message : String(e)}` };
+        }
+        const { error } = await updateAmazonOrderReconciliation(
+          order.id, result.ok ? AMAZON_ORDER_STATUS_RECONCILED : AMAZON_ORDER_STATUS_MANUAL_REQUIRED,
+          String(order.jan_code ?? "").trim() || null
+        );
+        if (error) throw error;
+        if (result.ok) completed++;
+        else { manualRequired++; manualReasons.push({ order_id: orderId, reason: result.reason }); }
+        continue;
+      }
 
       if (await restoreIfLinkedStockCoversOrder(order) || (await restoreIfStockAndSalesAlreadyFinished(order))) {
         console.log(`\n=== 注文 ${orderId} は必要数の在庫が付いているため再引当をスキップ ===`);
@@ -414,6 +447,7 @@ export async function POST() {
       completed,
       manual_required: manualRequired,
       skipped_used_safety: skippedUsedSafety,
+      manual_reasons: manualReasons,
     });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "消込処理に失敗しました。";

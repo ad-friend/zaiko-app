@@ -11,6 +11,7 @@ import { formatUnknownError } from "@/lib/format-api-error";
 import { earliestPostedDateIso } from "@/lib/settlement-posted-date";
 import { isAdjustmentTransactionTypeNormalized } from "@/lib/pending-finance-group-kind";
 import { sumSubtreeCostsByRootId } from "@/lib/inventory-assembly";
+import { requiredSettledRootCount } from "@/lib/amazon-order-reconciliation-status";
 
 /** 1リクエストあたり処理する注文（amazon_order_id）数（サーバー固定。クライアントの指定は無視） */
 const RECONCILE_SALES_BATCH_ORDERS = 25;
@@ -524,7 +525,35 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const unlinkedRows = await fetchUnlinkedSalesTxRowsForOrderIds(orderIds);
+    const duplicateHeldOrderIds = new Set<string>();
+    for (const oid of orderIds) {
+      try {
+        const { data: lines, error } = await supabase.from("amazon_orders")
+          .select("sku, quantity, reconciliation_status").eq("amazon_order_id", oid);
+        if (error || !lines || !lines.length) { duplicateHeldOrderIds.add(oid); continue; }
+        const counts = new Map<string, number>();
+        for (const line of lines) {
+          if (["canceled", "cancelled", "returned"].includes(String(line.reconciliation_status ?? "").trim().toLowerCase())) continue;
+          const sku = String(line.sku ?? "").trim();
+          if (sku) counts.set(sku, (counts.get(sku) ?? 0) + 1);
+        }
+        if (![...counts.values()].some((count) => count >= 2)) continue;
+        const active = lines.filter((line) => !["canceled", "cancelled", "returned"].includes(String(line.reconciliation_status ?? "").trim().toLowerCase()));
+        if (active.some((line) => !String(line.sku ?? "").trim() || line.quantity == null || !Number.isInteger(Number(line.quantity)) || Number(line.quantity) < 1)) { duplicateHeldOrderIds.add(oid); continue; }
+        const skus = [...new Set(active.map((line) => String(line.sku).trim()))];
+        const { data: mappings, error: mappingError } = await supabase.from("sku_mappings")
+          .select("sku, quantity").in("sku", skus).eq("platform", "Amazon");
+        if (mappingError || !mappings || mappings.some((m) => m.quantity != null && (!Number.isInteger(Number(m.quantity)) || Number(m.quantity) < 1))) { duplicateHeldOrderIds.add(oid); continue; }
+        const required = requiredSettledRootCount(lines, mappings);
+        const { count, error: countError } = await supabase.from("inbound_items")
+          .select("id", { count: "exact", head: true }).eq("order_id", oid).is("parent_item_id", null);
+        if (countError || count == null || !Number.isFinite(required) || required < 1 || count < required) duplicateHeldOrderIds.add(oid);
+      } catch {
+        duplicateHeldOrderIds.add(oid);
+      }
+    }
+    const eligibleOrderIds = orderIds.filter((oid) => !duplicateHeldOrderIds.has(oid));
+    const unlinkedRows = await fetchUnlinkedSalesTxRowsForOrderIds(eligibleOrderIds);
     const typed = unlinkedRows as TxRow[];
 
     // バッチ開始時点で未紐付の Refund が1件でもいる注文は、自己修復・メイン本消込のいずれも自動で触らない（手動へ）
@@ -624,7 +653,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const typedForMain = await fetchUnlinkedSalesTxRowsForOrderIds(orderIds);
+    const typedForMain = await fetchUnlinkedSalesTxRowsForOrderIds(eligibleOrderIds);
 
     /** order_id ごとにグループ化（Refund 行は行単位では除外。混在注文全体のスキップはメインループ先頭の Set で行う） */
     const byOrder = new Map<string, TxRow[]>();
@@ -825,9 +854,11 @@ export async function POST(request: NextRequest) {
       skippedCount,
       refundHeldCount: refundHeldOrderIds.size,
       refundHeldOrderIds: [...refundHeldOrderIds],
+      duplicateHeldCount: duplicateHeldOrderIds.size,
+      duplicateHeldOrderIds: [...duplicateHeldOrderIds],
       hadUnlinkedSales: true,
       batchOrderCount: orderIds.length,
-      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件)${refundHeldOrderIds.size > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.size}件` : ""} / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
+      message: `本消込: ${reconciledCount}注文を処理しました (保留: ${skippedCount}件)${refundHeldOrderIds.size > 0 ? ` / 返金の手動待ち ${refundHeldOrderIds.size}件` : ""}${duplicateHeldOrderIds.size > 0 ? ` / 保留：同じSKUの複数行で在庫が足りない ${duplicateHeldOrderIds.size} 件（${[...duplicateHeldOrderIds].join("、")}）` : ""} / 自己修復: 手数料 ${healedFeeCount}件, 返金 ${healedRefundCount}件`,
     });
   } catch (e: unknown) {
     console.error("[reconcile-sales]", e);

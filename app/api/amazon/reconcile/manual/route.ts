@@ -8,6 +8,8 @@
  *   seller_sku?: string（set_reconcile 時は必須。SKUマスタの出品SKU）
  * }
  */
+import { claimFreeRootsAndDescendants } from "@/lib/amazon-duplicate-allocation";
+import { requiredSettledRootCount } from "@/lib/amazon-order-reconciliation-status";
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
@@ -186,6 +188,21 @@ export async function POST(request: NextRequest) {
     }
 
     // 手動ルートのみ: 注文JAN≠在庫JANを許容。ただし不一致時は監査用に記録を残す。
+    const { data: lines, error: linesError } = await supabase.from("amazon_orders").select("sku, quantity, reconciliation_status").eq("amazon_order_id", amazonOrderId);
+    if (linesError) throw linesError;
+    const active = (lines ?? []).filter(line => !["canceled", "cancelled", "returned"].includes(String(line.reconciliation_status ?? "").trim().toLowerCase()));
+    const skuCounts = new Map<string, number>();
+    for (const line of active) {
+      const sku = String(line.sku ?? "").trim();
+      if (sku) skuCounts.set(sku, (skuCounts.get(sku) ?? 0) + 1);
+    }
+    const addOnly = [...skuCounts.values()].some(count => count >= 2);
+    if (addOnly) {
+      const { data: selected, error: selectedError } = await supabase.from("inbound_items").select("id, order_id").in("id", inboundIds);
+      if (selectedError) throw selectedError;
+      if ((selected ?? []).some(row => row.order_id != null)) return NextResponse.json({ error: "選んだ在庫はもう別の注文に付いています。注文番号の付いていない在庫を選んでください" }, { status: 400 });
+    }
+
     let pickedJan: string | null = null;
     let orderJan: string | null = orderRow.jan_code != null ? String(orderRow.jan_code).trim() || null : null;
     let janMismatch = false;
@@ -197,7 +214,7 @@ export async function POST(request: NextRequest) {
       const v = await validateSetManualPicks(supabase, {
         amazonOrderId,
         orderCond,
-        orderQty,
+        orderQty: addOnly ? 1 : orderQty,
         sellerSku,
         inboundIds,
       });
@@ -212,7 +229,7 @@ export async function POST(request: NextRequest) {
       const v = await validateSingleJanMultiQtyPicks(supabase, {
         amazonOrderId,
         orderCond,
-        orderQty,
+        orderQty: addOnly ? inboundIds.length : orderQty,
         orderJan,
         inboundIds,
       });
@@ -222,6 +239,24 @@ export async function POST(request: NextRequest) {
       pickedJan = v.pickedJan;
       orderJan = v.orderJan;
       janMismatch = v.janMismatch;
+    }
+
+    if (addOnly) {
+      const skus = [...new Set(active.map(line => String(line.sku ?? "").trim()).filter(Boolean))];
+      if (active.some(line => !String(line.sku ?? "").trim() || !Number.isInteger(Number(line.quantity)) || Number(line.quantity) < 1)) return NextResponse.json({ error: "SKU か数量が読めない行があるため、足せません" }, { status: 400 });
+      const { data: mappings, error: mappingError } = await supabase.from("sku_mappings").select("sku, quantity").eq("platform", "Amazon").in("sku", skus);
+      if (mappingError) throw mappingError;
+      const needed = requiredSettledRootCount(active, mappings ?? []);
+      const result = await claimFreeRootsAndDescendants(supabase, amazonOrderId, inboundIds);
+      if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 });
+      const { count, error: countError } = await supabase.from("inbound_items").select("id", { count: "exact", head: true }).eq("order_id", amazonOrderId).is("parent_item_id", null);
+      if (countError) throw countError;
+      const complete = (count ?? 0) >= needed;
+      const { data: updated, error: updateError } = await supabase.from("amazon_orders").update({ reconciliation_status: complete ? AMAZON_ORDER_STATUS_RECONCILED : AMAZON_ORDER_STATUS_MANUAL_REQUIRED, updated_at: new Date().toISOString() }).eq("id", orderRow.id).eq("reconciliation_status", st).select("id");
+      if (updateError) throw updateError;
+      if (!updated?.length) return NextResponse.json({ error: "在庫を付けられませんでした（ほかの処理が先に使った可能性があります）。もう一度画面を開き直してください" }, { status: 409 });
+      if (janMismatch) await appendManualReconcileMemoOrLog(inboundIds, `[ManualReconcile] orderJan: ${orderJan ?? "?"}, stockJan: ${pickedJan ?? "?"}`);
+      return NextResponse.json({ ok: true, message: complete ? "必要な数の在庫が付きました" : `付いた在庫 ${count ?? 0} 個／必要 ${needed} 個。あと ${needed - (count ?? 0)} 個を選んでください`, reconciliation_status: complete ? AMAZON_ORDER_STATUS_RECONCILED : AMAZON_ORDER_STATUS_MANUAL_REQUIRED });
     }
 
     const { data: alreadyLinked, error: alreadyErr } = await supabase
