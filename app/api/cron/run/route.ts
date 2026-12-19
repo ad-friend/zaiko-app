@@ -1,4 +1,4 @@
-import { runReflection } from "@/lib/amazon-order-reflection-db";
+﻿import { runReflection } from "@/lib/amazon-order-reflection-db";
 import { REFLECTION_MODE, REFLECTION_GUARD_FROM } from "@/lib/amazon-order-reflection-config";
 import { createCompareClient, markCompare, runDailyCompareWhenReady } from "@/lib/amazon-order-mirror-compare-db";
 import { runOrdersMirror } from "@/lib/amazon-order-mirror";
@@ -498,7 +498,7 @@ export async function GET(req: NextRequest) {
       else try { const db = await createCompareClient(); await markCompare(db, r.savedOrderIds); if (elapsed() >= 150000) summary += " / 照合: 次の回へ（写しに時間がかかった）"; else { const result = await runDailyCompareWhenReady(db, r.dailyCompletedDate); if (result) summary += result.complete ? ` / 照合: 一致 ${result.counts["一致"]}・違い ${result.differences.length}・待ち ${result.counts["待ち"]}・保留 ${result.counts["保留中"]}・不明 ${result.counts["不明"]}・在庫不足 ${result.counts["在庫不足"]}` : ` / 照合: 未完了（${result.reason}）`; } } catch { summary += " / 照合: 未完了（読み取りまたは保存に失敗）"; }
       if (elapsed() < 150000) try {
         const db = await createCompareClient();
-        const result = await runReflection(db, { mode: REFLECTION_MODE, guardFrom: REFLECTION_GUARD_FROM, deadline: mirrorStarted + 60000 });
+        const result = await runReflection(db, { mode: REFLECTION_MODE, guardFrom: REFLECTION_GUARD_FROM, deadline: mirrorStarted + 190000 });
         const c = result.counts;
         summary += ` / 反映（${REFLECTION_MODE}）: 入れる ${c["入れる"] ?? 0}・同じ ${c["同じ"] ?? 0}・埋める ${c["埋める"] ?? 0}・確認が要る ${c["確認が要る"] ?? 0}・キャンセル ${c["キャンセル"] ?? 0}・保留 ${c["保留"] ?? 0}・対象外 ${c["対象外"] ?? 0}・残り ${result.remaining}・失敗 ${result.failures}${result.failureSamples.length ? `（${result.failureSamples.join(" / ")}）` : ""}`;
       } catch { summary += " / 反映: 失敗"; }

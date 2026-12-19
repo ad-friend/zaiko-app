@@ -398,8 +398,12 @@ export default function AmazonReconcileManager() {
       const params = new URLSearchParams();
       if (orderStartDate) params.set("startDate", orderStartDate);
       if (orderEndDate) params.set("endDate", orderEndDate);
-      const url = `/api/amazon/fetch-orders?${params}`;
-      const res = await fetch(url);
+      const modeRes = await fetch("/api/amazon/fetch-orders-mirror");
+      if (!modeRes.ok) throw new Error("注文の取り込み方を確かめられませんでした");
+      const { mode } = await modeRes.json();
+      const res = mode === "入れる"
+        ? await fetch("/api/amazon/fetch-orders-mirror", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ startDate: orderStartDate, endDate: orderEndDate }) })
+        : await fetch(`/api/amazon/fetch-orders?${params}`);
       const { json, raw } = await readJsonAnySafe(res);
       const data = json as any;
       if (!res.ok) {

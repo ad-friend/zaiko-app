@@ -15,7 +15,7 @@ async function createMirrorWriter() {
 }
 const validToken = (issued: string | undefined, now: number) => { const age = now - Date.parse(issued ?? ""); return Number.isFinite(age) && age >= 0 && age < 86400000; };
 type Dependencies = { db: any; sp: any; now: () => number; owner: () => string; search: typeof searchOrdersPage; conditions: typeof loadMirrorConditions };
-export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
+export async function runOrdersMirror(overrides: Partial<Dependencies> = {}, manualWindow?: { start: string; end: string }) {
   const now = overrides.now ?? Date.now;
   const started = now();
   const db = overrides.db ?? await createMirrorWriter();
@@ -34,7 +34,8 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
     metrics.w = w.w ?? null;
     const set = async (key: string, value: any) => await rpc("amazon_order_mirror_set_state", { p_owner: owner, p_key: key, p_value: value }) === true;
     let mode: string, window: { start: string; end: string }, token: string | null, date: string | undefined;
-    if (!w.w) {
+    if (manualWindow) { mode = "manual"; window = manualWindow; token = null; }
+    else if (!w.w) {
       mode = "initial"; const plan = planInitial(initial.startedAt ?? new Date(started));
       initial = { ...initial, startedAt: plan.startedAt }; window = { start: plan.start, end: plan.end }; token = initial.token ?? null;
       if (token && !validToken(initial.tokenIssuedAt, started)) token = null;
@@ -50,13 +51,13 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
     }
     metrics.mode = mode;
     const sp = overrides.sp ?? createSpClient(); const search = overrides.search ?? searchOrdersPage; const conditions = overrides.conditions ?? loadMirrorConditions;
-    for (let page = 0; page < 5; page++) {
+    for (let page = 0; manualWindow || page < 5; page++) {
       if (page > 0 && now() - started >= 240000) return result("時間上限・続きあり");
-      const query: Record<string, unknown> = mode === "initial" ? { createdAfter: window.start, createdBefore: window.end, fulfillmentStatuses: planInitial(initial.startedAt).statuses.join(",") } : { lastUpdatedAfter: window.start, lastUpdatedBefore: window.end };
+      const query: Record<string, unknown> = (mode === "initial" || mode === "manual") ? { createdAfter: window.start, createdBefore: window.end, ...(mode === "initial" ? { fulfillmentStatuses: planInitial(initial.startedAt).statuses.join(",") } : {}) } : { lastUpdatedAfter: window.start, lastUpdatedBefore: window.end };
       if (token) query.paginationToken = token;
       let response;
       try { response = await search(sp, query); } catch (e: any) {
-        if (token && [400, 410].includes(e?.statusCode)) { const key = mode === "window" ? "w" : mode; const state = mode === "window" ? w : mode === "daily" ? daily : initial; await set(key, { ...state, token: null, tokenIssuedAt: null, ...(mode === "daily" ? { missed: 0 } : {}) }); }
+        if (!manualWindow && token && [400, 410].includes(e?.statusCode)) { const key = mode === "window" ? "w" : mode; const state = mode === "window" ? w : mode === "daily" ? daily : initial; await set(key, { ...state, token: null, tokenIssuedAt: null, ...(mode === "daily" ? { missed: 0 } : {}) }); }
         throw e;
       }
       if (response.throttled) throw new Error("注文の取得が制限されました (HTTP 429)");
@@ -73,11 +74,13 @@ export async function runOrdersMirror(overrides: Partial<Dependencies> = {}) {
       }
       token = response.nextToken;
       if (!token) {
+        if (mode === "manual") return result("??");
         if (mode === "initial") { w = { w: planInitial(initial.startedAt).completedW }; if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
         else if (mode === "daily") { if (!await set("daily", { completedDate: date, window: null, token: null, missed: metrics.missed })) throw new Error("鍵を失ったため中止"); dailyCompletedDate = date ?? null; }
         else { w = advanceAfterRun(w, { type: "complete" }); if (!await set("w", w)) throw new Error("鍵を失ったため中止"); metrics.w = w.w; }
         return result("完了");
       }
+      if (mode === "manual") continue;
       const tokenIssuedAt = new Date(now()).toISOString();
       if (mode === "initial") { initial = { ...initial, token, tokenIssuedAt }; if (!await set("initial", initial)) throw new Error("鍵を失ったため中止"); }
       else if (mode === "daily") { daily = { ...daily, token, tokenIssuedAt, missed: metrics.missed }; if (!await set("daily", daily)) throw new Error("鍵を失ったため中止"); }

@@ -4,6 +4,7 @@
  * 明細の ASIN はそのまま asin カラムに保存（JAN変換は行わない。消込は注文asinと在庫asinの一致で行う）。
  */
 import { NextRequest, NextResponse } from "next/server";
+import { REFLECTION_MODE } from "@/lib/amazon-order-reflection-config";
 import { supabase } from "@/lib/supabase";
 import { mergeFetchedOrders } from "@/lib/amazon-order-fetch-merge";
 import { readExistingOrderRows, formatOrderFetchError } from "@/lib/amazon-order-existing-rows";
@@ -53,6 +54,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function GET(request: NextRequest) {
+  if (REFLECTION_MODE === "入れる") {
+    return NextResponse.json({ error: "切替済み：注文は新しい窓口の写しから入ります" }, { status: 409 });
+  }
   try {
     const { searchParams } = new URL(request.url);
     const dateQuery = buildOrdersDateQuery(
