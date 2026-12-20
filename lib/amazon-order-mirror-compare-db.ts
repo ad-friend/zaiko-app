@@ -1,4 +1,6 @@
 ﻿// @ts-ignore Node type stripping
+import { getJanGroupMap } from "./jan-groups.ts";
+// @ts-ignore Node type stripping
 import { buildLocalJanLookupMaps, resolveJanFromLocalMaps } from "./amazon-order-local-jan.ts";
 // @ts-ignore Node の型除去試験用。
 import { compareOrderMirror } from './amazon-order-mirror-compare.ts';
@@ -33,8 +35,9 @@ export async function calculateCompare(db: DB, limit = 90000) {
     const skus = [...new Set(orders.map(x => x.sku).filter(Boolean))]; const mappings: any[] = [];
     for (const group of chunks(skus, 100)) mappings.push(...await all(() => db.from('sku_mappings').select('sku,jan_code,quantity').eq('platform', 'Amazon').in('sku', group).order('id'), check));
     check(); const janMaps = await buildLocalJanLookupMaps(db, items.map(x => x.asin ?? ""), items.map(x => x.sku ?? "")); check();
+    const janGroupMap = await getJanGroupMap(db); check();
     const freshness = await state(db, 'w'); check();
-    return compareOrderMirror({ heads, items, orders, stock, mappings, t0, now: new Date().toISOString(), freshness, janOf: (sku, asin) => resolveJanFromLocalMaps(sku, asin, janMaps.asinToJan, janMaps.skuToJan) });
+    return compareOrderMirror({ heads, items, orders, stock, mappings, t0, now: new Date().toISOString(), freshness, janGroupMap, janOf: (sku, asin) => resolveJanFromLocalMaps(sku, asin, janMaps.asinToJan, janMaps.skuToJan) });
   } catch (e: any) { return { complete: false as const, reason: String(e?.message ?? '読み取りに失敗しました') }; }
 }
 export async function readDaily(db: DB, date: string) {

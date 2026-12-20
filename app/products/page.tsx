@@ -66,6 +66,49 @@ export default function ProductsPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(null);
   const [isInferring, setIsInferring] = useState(false);
+  const [groupJan, setGroupJan] = useState<string | null>(null);
+  const [group, setGroup] = useState<{ id: string } | null>(null);
+  const [members, setMembers] = useState<{ jan: string; product_name?: string; model_number?: string | null }[]>([]);
+  const [addJan, setAddJan] = useState("");
+  const [groupError, setGroupError] = useState("");
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [candidate, setCandidate] = useState<{ product_name: string; model_number: string | null } | null>(null);
+  const [candidateKnown, setCandidateKnown] = useState(false);
+  useEffect(() => {
+    setCandidate(null); setCandidateKnown(false);
+    if (!/^[0-9]{13}$/.test(addJan)) return;
+    let live = true;
+    fetch(`/api/products?jan=${encodeURIComponent(addJan)}`).then(async r => {
+      if (!r.ok) throw new Error("商品情報を取得できませんでした");
+      return r.json();
+    }).then(data => { if (live) { setCandidate(data); setCandidateKnown(true); } })
+      .catch(e => { if (live) setGroupError(e.message); });
+    return () => { live = false; };
+  }, [addJan]);
+  async function loadGroup(jan: string) {
+    const response = await fetch(`/api/jan-groups?jan=${encodeURIComponent(jan)}`, { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "取得できませんでした");
+    setGroup(data.group); setMembers(data.members);
+  }
+  async function openGroup(jan: string) {
+    setGroupJan(jan); setGroup(null); setMembers([]); setAddJan(""); setGroupError(""); setGroupBusy(true);
+    try { await loadGroup(jan); } catch (e) { setGroupError(e instanceof Error ? e.message : "取得できませんでした"); }
+    finally { setGroupBusy(false); }
+  }
+  async function changeGroup(removeJan?: string) {
+    if (!groupJan) return;
+    if (removeJan && !window.confirm(`${members.find(m => m.jan === removeJan)?.product_name || removeJan} を外しますか？`)) return;
+    setGroupBusy(true); setGroupError("");
+    try {
+      const body = removeJan ? { group_id: group?.id, jan: removeJan } : group ? { group_id: group.id, jan: addJan } : { jans: [groupJan, addJan] };
+      const response = await fetch("/api/jan-groups", { method: removeJan ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "保存できませんでした");
+      setAddJan(""); await loadGroup(groupJan);
+    } catch (e) { setGroupError(e instanceof Error ? e.message : "保存できませんでした"); }
+    finally { setGroupBusy(false); }
+  }
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -568,6 +611,7 @@ const handleJanCodeCheck = async (jan: string) => {
                         <td className="px-3 py-4 text-right">{sellableCell(row.jan_code, "new")}</td>
                         <td className="px-3 py-4 text-right">{sellableCell(row.jan_code, "used")}</td>
                         <td className="px-6 py-4 text-center">
+                          <button type="button" onClick={() => void openGroup(row.jan_code)} className={`${buttonClass} h-9 px-2 bg-white border border-slate-200`}>JAN のまとまり</button>
                           {editingJanCode === row.jan_code ? (
                             <div className="flex justify-center gap-1">
                               <button
@@ -606,6 +650,17 @@ const handleJanCodeCheck = async (jan: string) => {
           </div>
         </div>
       </main>
+      {groupJan && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="JAN のまとまり">
+        <div className="w-full max-w-xl rounded-lg bg-white p-6 shadow-xl">
+          <div className="flex justify-between"><h2 className="text-lg font-semibold">JAN のまとまり</h2><button type="button" onClick={() => setGroupJan(null)}>閉じる</button></div>
+          {groupError && <p role="alert" className="my-2 text-red-700">{groupError}</p>}
+          {!groupBusy && !group && <p className="my-3">この JAN だけ</p>}
+          {group && <ul className="my-3 space-y-2">{members.map(m => <li key={m.jan} className="flex items-center justify-between gap-2"><span>{m.jan}　{m.product_name || "商品マスタにない JAN です"}　{m.model_number || "—"}</span><button type="button" disabled={groupBusy} onClick={() => void changeGroup(m.jan)} className={`${buttonClass} h-9 px-2 border`}>外す</button></li>)}</ul>}
+          <label className="block">JAN を追加<input value={addJan} onChange={e => setAddJan(e.target.value.trim())} className={inputClass} /></label>
+          {candidateKnown && <p className="my-2">{candidate ? `${candidate.product_name}　${candidate.model_number || "—"}` : "商品マスタにない JAN です"}</p>}
+          <button type="button" disabled={groupBusy || !/^[0-9]{13}$/.test(addJan)} onClick={() => void changeGroup()} className={`${buttonClass} mt-3 bg-primary text-white`}>追加</button>
+        </div>
+      </div>}
     </div>
   );
 }

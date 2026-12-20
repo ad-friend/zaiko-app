@@ -1,3 +1,4 @@
+import { getJanGroup } from "@/lib/jan-groups";
 /**
  * 本消込用の在庫候補を取得（Order 手動処理用）
  * GET: ?amazon_order_id=xxx&sku=xxx
@@ -176,14 +177,15 @@ export async function GET(request: NextRequest) {
       console.log(`[LOG] ④ 最終的にセットされたJAN: ${janFromMaster}`);
       console.log(`================================\n`);
       if (janFromMaster) {
-        const { data: unlinked, error: errB } = await supabase
+        const { jans } = await getJanGroup(supabase, janFromMaster);
+        const query = supabase
           .from("inbound_items")
           .select("id, jan_code, brand, model_number, condition_type, effective_unit_price, order_id, created_at")
           .is("settled_at", null)
       .is("parent_item_id", null)
           .or(INBOUND_FILTER_SALABLE_FOR_ALLOCATION)
-          .or('order_id.is.null,order_id.eq.""')
-          .eq("jan_code", janFromMaster)
+          .or('order_id.is.null,order_id.eq.""');
+        const { data: unlinked, error: errB } = await (jans.length >= 2 ? query.in("jan_code", jans) : query.eq("jan_code", janFromMaster))
           .order("created_at", { ascending: true });
 
         if (!errB && unlinked?.length) {

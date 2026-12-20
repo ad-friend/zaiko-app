@@ -1,3 +1,4 @@
+import { getJanGroup } from "@/lib/jan-groups";
 /**
  * 手動消込用：指定注文に紐づく在庫候補一覧
  * GET: ?amazon_order_id=xxx&sku=xxx または ?jan_code=xxx
@@ -112,8 +113,10 @@ export async function GET(request: NextRequest) {
       if (productRow?.jan_code) janFromMaster = String(productRow.jan_code).trim();
 
       if (janFromMaster) {
+        const { jans } = await getJanGroup(supabase, janFromMaster);
+        const query = baseInboundSelect();
         const { data: byJan, error: errJan } = await applyCommonFilters(
-          baseInboundSelect().eq("jan_code", janFromMaster)
+          jans.length >= 2 ? query.in("jan_code", jans) : query.eq("jan_code", janFromMaster)
         );
         if (!errJan && byJan?.length) data = byJan;
       }
@@ -124,7 +127,9 @@ export async function GET(request: NextRequest) {
       }
     }
     if (data.length === 0 && jan) {
-      const { data: byJan, error: errJan } = await applyCommonFilters(baseInboundSelect().eq("jan_code", jan));
+      const { jans } = await getJanGroup(supabase, jan);
+      const query = baseInboundSelect();
+      const { data: byJan, error: errJan } = await applyCommonFilters(jans.length >= 2 ? query.in("jan_code", jans) : query.eq("jan_code", jan));
       if (!errJan && byJan?.length) data = byJan;
     }
 

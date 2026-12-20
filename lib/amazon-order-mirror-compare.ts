@@ -5,7 +5,7 @@ import { normalizeOrderCondition, normalizeStockCondition } from "./amazon-condi
 
 // 注文番号と SKU を単位に比較する。
 type Row = Record<string, string | number | null | undefined>;
-export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: Row[]; stock: Row[]; mappings: Row[]; t0: string; now: string; pendingReleased?: number; freshness?: Row; janOf?: (sku: string, asin: string | null) => string | null }) {
+export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: Row[]; stock: Row[]; mappings: Row[]; t0: string; now: string; pendingReleased?: number; freshness?: Row; janOf?: (sku: string, asin: string | null) => string | null; janGroupMap?: Map<string, string> }) {
   const { heads, items, orders, stock, mappings, t0, now } = input;
   const start = Date.parse(t0), current = Date.parse(now);
   if (!Number.isFinite(start) || !Number.isFinite(current)) throw new Error("日時が不正です");
@@ -65,15 +65,16 @@ export function compareOrderMirror(input: { heads: Row[]; items: Row[]; orders: 
       }
       if (!reasons.size) counts['一致']++;
     }
+    const janKey = (jan: unknown) => input.janGroupMap?.has(String(jan)) ? `group:${input.janGroupMap.get(String(jan))}` : `jan:${String(jan)}`;
     const needs = new Map<string, number>(); let unknown = false;
     for (const row of old.filter(x => ['reconciled', 'completed'].includes(String(x.reconciliation_status)))) {
       const map = mappings.filter(m => m.sku === row.sku); const set = map.length > 1 || (map.length === 1 && Number(map[0].quantity || 1) > 1);
       const components = set ? map : [{ jan_code: row.jan_code || map[0]?.jan_code, quantity: 1 }];
       const c = condition(row.condition_id, 'order'); if (c === '不明') unknown = true;
-      for (const m of components) { if (!m.jan_code) { unknown = true; continue; } const key = `${m.jan_code}\u0000${c}`; needs.set(key, (needs.get(key) ?? 0) + Number(m.quantity || 1) * Number(row.quantity ?? 0)); }
+      for (const m of components) { if (!m.jan_code) { unknown = true; continue; } const key = `${janKey(m.jan_code)}\u0000${c}`; needs.set(key, (needs.get(key) ?? 0) + Number(m.quantity || 1) * Number(row.quantity ?? 0)); }
     }
     if (unknown) counts['在庫判定できず']++;
-    if ([...needs].some(([key, n]) => stock.filter(x => x.order_id === id && !x.parent_item_id && `${x.jan_code}\u0000${condition(x.condition_type, 'stock')}` === key).length < n)) { counts['在庫不足']++; reasons.add('在庫不足'); }
+    if ([...needs].some(([key, n]) => stock.filter(x => x.order_id === id && !x.parent_item_id && `${janKey(x.jan_code)}\u0000${condition(x.condition_type, 'stock')}` === key).length < n)) { counts['在庫不足']++; reasons.add('在庫不足'); }
     if (h) {
       const status = String(h.reflection_status ?? "");
       if (status) counts[`反映：${status}`] = (counts[`反映：${status}`] ?? 0) + 1;

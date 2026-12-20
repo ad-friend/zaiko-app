@@ -1,3 +1,4 @@
+import { canAutoAllocateSingle, findSingleStock } from "@/lib/reconcile-single-stock";
 /**
  * Amazon注文 自動消込エンジン（API）
  * - pending かつ (jan_code IS NULL OR condition_id IS NULL) を最大20件取得し、SP で JAN・condition・ASIN を補完（products は既存 JAN の asin のみ UPDATE）
@@ -378,21 +379,7 @@ export async function POST() {
         continue;
       }
 
-      const { data: stockRows, error: stockErr } = await supabase
-        .from("inbound_items")
-        .select("id, condition_type, created_at, order_id")
-        .eq("jan_code", jan)
-        .is("settled_at", null)
-        .is("parent_item_id", null)
-        .or(INBOUND_FILTER_SALABLE_FOR_ALLOCATION);
-
-      if (stockErr) throw stockErr;
-
-      const available = filterAvailableByOrderId(stockRows ?? [], orderId);
-
-      const matching = available
-        .filter((row) => normalizeStockCondition(row.condition_type) === orderCond)
-        .sort(sortFifo);
+      const { available, matching } = await findSingleStock(supabase, jan, orderId, orderCond);
 
       console.log(`📦 JAN一致・未販売・条件一致: ${matching.length} 件（注文側=${orderCond}, 必要数=${orderQty}）`);
 
@@ -411,7 +398,7 @@ export async function POST() {
           console.log(
             `📦 引当テスト: 注文ID=[${order.id}], 注文Cond=[${orderCond}], 必要数=[${orderQty}], 利用可能在庫数=[${available.length}], 条件一致在庫数=[${matching.length}], 検索JAN=[${jan}]`
           );
-          if (matching.length >= orderQty) {
+          if (canAutoAllocateSingle(orderCond, orderQty, matching.length)) {
             await finalizeReconciled(matching.slice(0, orderQty));
           } else {
             const { error } = await updateAmazonOrderReconciliation(order.id, AMAZON_ORDER_STATUS_MANUAL_REQUIRED, jan);
@@ -422,7 +409,7 @@ export async function POST() {
         }
 
         // 中古（Used）は「候補が1件だけ」のときだけ自動確定。それ以外は manual_required へ回す。
-        if (matching.length === 1 && orderQty === 1) {
+        if (canAutoAllocateSingle(orderCond, orderQty, matching.length)) {
           await finalizeReconciled(matching);
           continue;
         }

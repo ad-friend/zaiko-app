@@ -101,3 +101,14 @@ test('反映の行の違いは今の違いの一覧に入れず、別の一覧�
  assert.deepEqual(enriched.differences.map((d:any)=>d.reasons), base.differences.map((d:any)=>d.reasons));
  assert.equal(enriched.reflectionDifferences.length, 1); assert.deepEqual(enriched.reflectionDifferences[0].flags, ['JAN']);
 });
+
+test('JAN group stock comparison and shortage', () => {
+  const a = '0753459203170', b = '4988755058858';
+  const orders = [{ ...order, jan_code: a }], stocks = [{ ...stock, jan_code: b }];
+  const janGroupMap = new Map([[a, 'g'], [b, 'g']]);
+  assert.equal(run({ orders, stock: stocks, janGroupMap }).counts['\u5728\u5eab\u4e0d\u8db3'], 0);
+  assert.equal(run({ orders, stock: stocks }).counts['\u5728\u5eab\u4e0d\u8db3'], 1);
+  assert.equal(run({ orders: [{ ...orders[0], quantity: 2 }], stock: stocks, janGroupMap }).counts['\u5728\u5eab\u4e0d\u8db3'], 1);
+  assert.equal(run({ orders, stock: [{...stocks[0], condition_type: '\u4e2d\u53e4'}], janGroupMap }).counts['\u5728\u5eab\u4e0d\u8db3'], 1);
+  assert.deepEqual(run(), run({ janGroupMap: new Map() }));
+});
