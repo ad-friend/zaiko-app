@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["hnd1"],
   "functions": {
     "app/api/dashboard/monthly/route.ts": {
       "regions": ["hnd1"]
