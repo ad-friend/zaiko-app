@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, Trash2 } from "lucide-react";
-import OrderMirrorComparePanel from "@/components/OrderMirrorComparePanel";
 import ManualFinanceProcessModal, { type PendingFinanceGroupData } from "@/components/ManualFinanceProcessModal";
 import ReturnInspectionQueueSection from "@/components/ReturnInspectionQueueSection";
 import { consolidatedInternalNoteForEdit } from "@/lib/amazon-pending-finance-internal-note";
@@ -1236,7 +1235,6 @@ export default function AmazonReconcileManager() {
         onSuccess={fetchPendingFinances}
         onToast={(t) => setPageToast(t)}
       />
-      <OrderMirrorComparePanel />
     </div>
   );
 }
