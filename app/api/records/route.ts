@@ -1,6 +1,7 @@
 /** 在庫一覧 */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { LIST_MAX_ROWS } from "@/lib/records-constants";
 import { buildAssemblySummariesForIds } from "@/lib/inventory-assembly";
 
 /** 在庫一覧1行。主軸はJANのためテーブルにはASIN列を表示しない（保存時ペイロード用に asin は取得のみ） */
@@ -75,7 +76,7 @@ const SELECT_WITH_REGISTERED = `
   )
 `;
 
-export const LIST_MAX_ROWS = 50000;
+
 const DEFAULT_PAGE_SIZE = 200;
 const MAX_PAGE_SIZE = 500;
 /** 仕入先解決→header_id.in の上限（URL・PostgREST 負荷対策） */

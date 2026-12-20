@@ -20,7 +20,7 @@ import {
 /** Vercel Hobby の上限。Pro では 300 などに変更可能 */
 export const maxDuration = 60;
 
-export { MAX_ROWS_PER_REQUEST };
+
 
 const UPSERT_CHUNK = 200;
 
